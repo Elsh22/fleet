@@ -1,0 +1,25 @@
+{
+  "command": "codex",
+  "exit_code": 1,
+  "seconds": 0.3,
+  "hosts": [
+    "ab.chatgpt.com",
+    "github.com"
+  ],
+  "connections": [
+    {
+      "host": "github.com",
+      "port": 443,
+      "method": "CONNECT",
+      "allowed": true,
+      "t": 1797820976.4511604
+    },
+    {
+      "host": "ab.chatgpt.com",
+      "port": 443,
+      "method": "CONNECT",
+      "allowed": true,
+      "t": 1797820976.4612422
+    }
+  ]
+}

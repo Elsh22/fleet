@@ -1,0 +1,28 @@
+# Decisions
+
+The spec is frozen; every change gets an entry here.
+
+## 2026-12-20, v0.4.9
+- **Token counts normalized across vendors.** Anthropic's `usage.input_tokens` is only the uncached remainder: cache writes and reads are separate fields. In a Claude Code loop most of the prompt is cache reads, so v0.4.8's "compare tiers by tokens" made Claude look 10-100x cheaper than Codex or Gemini, which count cached tokens inside the prompt total.
+  - `AdapterResult.input_tokens` is now every prompt token read, for every CLI. For Claude that's input + cache_creation + cache_read.
+  - New field `cached_input_tokens`, and `cost_by_tier` sums it.
+  - Codex's `cached_input_tokens` comes from its JSON. Gemini's `tokens.cached` field name is unverified until a signed-in run.
+
+## 2026-12-20, v0.4.8
+- **Skipped install scripts need evidence.** In v0.4.7, a lane that added any package with an install script (esbuild is enough) turned every new failure into `env_failure`, dodging attempts. Now every new failure's output must name one of those packages next to a missing-module, missing-binary or native-build error; otherwise it's `gate_failed`. A lane can still fake that output, but the result is a human review, never a pass.
+- **Cost per merged mission counts all spend.** v0.4.6 counted only runs on missions that merged, so spend on abandoned work vanished and scouting looked cheaper than it is. Now: total spend per tier / merged missions, with tokens per merged mission and cost coverage (`runs_with_cost` of `runs`) beside it, because Codex and Gemini report no cost and Claude's is an estimate.
+
+## 2026-12-20, v0.4.7
+- **Pytest `--rootdir` pinned to the work tree.** With `-c`, pytest 9.2.0 sets rootdir to the config file's folder. Node ids then become `../fleet/test_a.py::test_a`, and `tests/test_a.py` and `other/test_a.py` share one id, so a baseline red in one excuses a break in the other. A contract test runs real pytest to check it.
+- **Plugin autoload off in gates** (`PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`, `PYTEST_ADDOPTS`/`PYTEST_PLUGINS` blanked). Any installed package can register a pytest11 plugin that rewrites results. Repos name the plugins they need, and fleet loads them with `-p`.
+- **Pre-existing reds pass; acceptance failures are always the lane's.** This replaces the v0.4.6 rule that lane failures which are all red on the baseline go to `env_failure`:
+  - Under that rule, a repo with one known-red test sent every mission to a human.
+  - Acceptance tests are red on the baseline by construction, so they would have excused a lane that never built the feature.
+  - `env_failure` now means the baseline couldn't run, or skipped install scripts.
+
+## 2026-12-20, v0.4.6
+- **New event `env_failure` (checking → blocked_human, resumes at checking).** A gate failure that also fails on the baseline, or that follows a skipped install script the lane introduced, is the environment's fault. Before this, the only choices were `gate_failed` (burns an attempt and blames the lane) or `infra_error` (rebuilds from scratch). Matrix grows to 13 × 28 = 364 pairs, 45 edges.
+- **Model tiers (SPEC 5.3).** `[assets.<name>.models]` (scout/build/strong) and `[routing]` added to `fleet.toml`. Additive: both enter the policy hash only when set, so existing configs keep their hash. Routing is fixed rules, keeping the v1 non-goal of no LLM dispatcher.
+- **`Role` moved to `fleet/roles.py`** (re-exported from `fleet.adapters.base`), so gate and merge modules can name a role without loading every CLI adapter.
+- **pip `--no-deps` only with hashed requirements.** Unhashed requirements (when allowed) don't pin transitive dependencies.
+- **Explorer subagent ships unverified** (`EXPLORER_VERIFIED = False`) and off by default (`explorer_model=None`) until checked against the real CLI.

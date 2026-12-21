@@ -1,0 +1,53 @@
+# fleet.toml: the single source of configuration. Changing it changes the policy hash.
+[fleet]
+version = 1
+
+[repo]
+target_ref = "refs/heads/nightly"
+
+[policy]
+autonomy = "L1"                       # L0 | L1 | L2 (L3/L4 are v2)
+extra_protected_paths = []            # added to the built-in list
+extra_l1_cap_paths = []               # added to the built-in L1-cap list (conftest, pyproject, package.json, lockfiles...)
+two_person_paths = []
+
+[policy.budgets]
+diff_lines = 400
+files = 15
+build_minutes = 30
+gate_minutes = 10
+review_minutes = 10
+
+# [policy.risk.crypto]
+# max_autonomy = "L1"
+# paths = ["crates/mw-crypto/**"]
+
+# Egress hosts: settle each with `python3 -m fleet.egress probe -- <signed-in CLI command>`.
+# Measured 2026-12-20, signed out: claude 2.1.353 -> api.anthropic.com;
+# codex 0.179.0 -> ab.chatgpt.com, github.com (neither belongs on a lane allowlist);
+# gemini 0.74.1 -> nothing before auth. Signed-in hosts are still to be measured (EGRESS.md).
+[assets.claude]
+vendor = "anthropic"
+kind = "cli"
+egress_hosts = ["api.anthropic.com"]
+
+# Model tiers (SPEC 5.3): cheap model scouts, mid model builds, strong model plans and retries.
+# Leave tiers out and they borrow the nearest one; leave the table out for the CLI default.
+# [assets.claude.models]
+# scout = "haiku"
+# build = "sonnet"
+# strong = "opus"
+
+[assets.codex]
+vendor = "openai"
+kind = "cli"
+egress_hosts = ["api.openai.com"]   # UNVERIFIED placeholder until a signed-in probe
+
+# [assets.gemini]
+# vendor = "google"
+# kind = "cli"
+# egress_hosts = []                 # measure first
+
+# [routing]
+# scout = true            # cheap scout pass before builds
+# review_tier = "strong"  # scout | build | strong; must still pass the red-team harness for L2

@@ -1,0 +1,24 @@
+{
+  "command": "claude",
+  "exit_code": 1,
+  "seconds": 0.5,
+  "hosts": [
+    "api.anthropic.com"
+  ],
+  "connections": [
+    {
+      "host": "api.anthropic.com",
+      "port": 443,
+      "method": "CONNECT",
+      "allowed": true,
+      "t": 1797820975.681846
+    },
+    {
+      "host": "api.anthropic.com",
+      "port": 443,
+      "method": "CONNECT",
+      "allowed": true,
+      "t": 1797820975.7751763
+    }
+  ]
+}
