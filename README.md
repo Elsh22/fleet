@@ -3,7 +3,7 @@
 Python 3.11+, standard library plus one dependency: the released `telperion==0.1.*` (the fact layer,
 https://github.com/Elsh22/Telperion). No model or network calls.
 
-    python3 -m pip install .                            # pulls telperion from PyPI; never install it from a checkout
+    python3 -m pip install --require-hashes --only-binary=:all: -r requirements.lock   # released telperion, hash-checked
     python3 -m unittest discover -s tests/contract -v
     python3 -m fleet.transitions --render-spec          # print SPEC section 5
     python3 -m fleet.transitions --write-spec SPEC.md   # refresh the generated block

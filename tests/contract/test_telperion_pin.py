@@ -15,9 +15,11 @@ import enum
 import importlib
 import importlib.metadata as md
 import json
+import re
 import shutil
 import sys
 import tempfile
+import tomllib
 import unittest
 import warnings
 from pathlib import Path
@@ -66,8 +68,21 @@ class TestPinnedRelease(unittest.TestCase):
             self.assertFalse(info.get("url", "").startswith("file:"), f"telperion installed from {info.get('url')}")
 
     def test_declared_pin(self):
-        reqs = md.requires("fleet") or []
-        self.assertIn("telperion==0.1.*", [r.replace(" ", "") for r in reqs])
+        deps = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())["project"]["dependencies"]
+        self.assertEqual([d.replace(" ", "") for d in deps], ["telperion==0.1.*"])
+
+    def test_lockfile_is_exact_hashed_and_installed(self):
+        """Fleet follows its own rule: dependencies come from a hashed lockfile (v0.4.12)."""
+        text = (REPO_ROOT / "requirements.lock").read_text()
+        reqs = [r for r in text.replace("\\\n", " ").splitlines() if r.strip() and not r.lstrip().startswith("#")]
+        self.assertEqual(len(reqs), 1, "only telperion is locked")
+        m = re.match(r"\s*telperion==(\S+)\s+(.*)$", reqs[0])
+        self.assertIsNotNone(m, reqs[0])
+        version, rest = m.groups()
+        self.assertTrue(version.startswith(PIN) and "*" not in version, f"lock must pin an exact {PIN}x, got {version}")
+        hashes = re.findall(r"--hash=sha256:([0-9a-f]{64})\b", rest)
+        self.assertGreaterEqual(len(hashes), 1)
+        self.assertEqual(md.version("telperion"), version, "installed telperion differs from the lockfile")
 
 
 class TestTruthsShim(unittest.TestCase):
