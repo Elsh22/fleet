@@ -13,6 +13,7 @@ fleet/
 - transitions.py: states, events, TRANSITIONS, IMPOSSIBLE_REASONS, RESUME_AT
 - store.py: one SQLite DB (WAL) with missions, grants, merge_intents, and hash-chained ledger_events
 - policy.py: fleet.toml loader, policy hash, hard floor, human-confirmed grants, pure evaluate()
+- runner_config.py: pinned pytest config from fleet.toml [gates.pytest], content-addressed, read-only, pinned in Telperion
 - analysis.py: CODEOWNERS and Python import-graph analysis gates (ast, never executes code)
 - adapters/: claude_code, codex, gemini, ollama (local, review-only), runner (scrubbed env, process-group timeout)
 - adapters/versions.py + events.py: tested CLI versions; AdapterResult -> exit code, event, asset action
@@ -31,7 +32,7 @@ fleet/
 
 truths/: deprecated shim, an alias of `telperion` (removed in a later version)
 
-tests/contract/: test_store, test_scenarios, test_policy, test_truths (pinned telperion + analysis gates), test_telperion_pin, test_adapters, test_sandbox, test_deps, test_tiers (fixtures/ holds real CLI output)
+tests/contract/: test_store, test_scenarios, test_policy, test_truths (pinned telperion + analysis gates), test_telperion_pin, test_runner_config, test_adapters, test_sandbox, test_deps, test_tiers (fixtures/ holds real CLI output)
 
 Docker integration tests (on the Mac):
 

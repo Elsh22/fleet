@@ -2,6 +2,14 @@
 
 The spec is frozen; every change gets an entry here.
 
+## 2026-12-21, v0.4.13
+- **Pinned runner config files (gates step 6b, item 1).** `fleet/runner_config.py` renders the pytest config a gate runs with from `fleet.toml [gates.pytest]` (`testpaths`, `plugins`, `markers`). The repo's pytest.ini, pyproject.toml, setup.cfg and tox.ini are never read.
+  - The text is deterministic. `pin(state_dir, gate)` writes it content-addressed and read-only to `<state>/runner-configs/<sha256>.ini`, and re-verifies it on every use: a writable, modified or symlinked file raises.
+  - The gate container mounts it read-only at `/fleet/pytest.ini`. `gate_argv(..., ro_files=...)` refuses any read-only mount under `/work`, where lane code could shadow it.
+  - Telperion enforces it: `pinned_hashes(cfg)` goes to `TruthStore(pinned_runner_configs=...)`, and a behavioral fact recorded from any other config text gets `UnpinnedRunnerError`.
+  - Values are validated before they reach the ini. A newline in a marker or testpath could add an `addopts =` line to fleet's own config, so markers are one printable line, testpaths are plain relative paths, and plugins are dotted names. `[gates.pytest]` goes into the policy hash, and an empty table keeps the old hash.
+  - Real-pytest test: pytest.ini, pyproject.toml, setup.cfg and tox.ini in the repo each try to hide a failing test or redirect testpaths to a decoy. Under the pinned config, the failure is reported and the decoy isn't collected. Without the pinned config, the same pytest.ini deselects the failure (exit 5).
+
 ## 2026-12-21, v0.4.12
 - **Fleet's own dependencies are hash-locked.** Fleet demands hashed lockfiles from every repo it builds, but v0.4.11 installed `telperion==0.1.*` unlocked. `requirements.lock` now pins `telperion==0.1.0` with the sha256 of both PyPI files. CI installs only from it (`--require-hashes --only-binary=:all:`) and runs fleet from the tree, so no build backend is fetched unlocked either.
   - `pyproject.toml` keeps the range `telperion==0.1.*` for anyone installing fleet as a package. The lock is what fleet's own CI and lanes use.

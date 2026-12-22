@@ -24,7 +24,7 @@ import re
 import shutil
 import subprocess
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Iterable, Mapping
 
 from fleet.roles import Role
@@ -227,12 +227,22 @@ def lane_argv(spec: LaneSpec, inner: list[str], *, interactive_stdin: bool = Tru
     return argv + [spec.image, *inner]
 
 
-def gate_argv(image: str, work_dir: Path, command: list[str], *, name: str, limits: Limits = Limits()) -> list[str]:
-    """Test gates: no network at all, throwaway copy of the lane head, non-root."""
+def gate_argv(image: str, work_dir: Path, command: list[str], *, name: str, limits: Limits = Limits(),
+              ro_files: Iterable[tuple[str, str]] = ()) -> list[str]:
+    """Test gates: no network at all, throwaway copy of the lane head, non-root.
+
+    `ro_files` are fleet-owned files bind-mounted read-only, such as the pinned runner config
+    (`PinnedRunnerConfig.mount()`). They must land outside /work, where lane code could shadow them."""
+    mounts = []
+    for host, container in ro_files:
+        c = str(PurePosixPath(container))
+        if not c.startswith("/") or c == "/work" or c.startswith("/work/") or ".." in PurePosixPath(c).parts:
+            raise ValueError(f"read-only gate file must be mounted outside /work: {container!r}")
+        mounts += ["-v", f"{host}:{c}:ro"]
     return ["docker", "run", "--rm", "--name", name, "--label", "fleet=1", "--network", "none",
             *_hardening(limits), "--user", f"{LANE_UID}:{LANE_UID}",
             "--tmpfs", f"/home/fleet:rw,nosuid,nodev,size=256m,uid={LANE_UID},gid={LANE_UID}",
-            "-e", "HOME=/home/fleet", "-e", "CI=1", "-w", "/work", "-v", f"{work_dir}:/work:rw",
+            "-e", "HOME=/home/fleet", "-e", "CI=1", "-w", "/work", "-v", f"{work_dir}:/work:rw", *mounts,
             image, *command]
 
 
