@@ -1,7 +1,7 @@
 """Deterministic analysis gates (SPEC v0.4.1 build step 3).
 
 They parse; they never execute repo code (sandbox = static). Each returns a GateReport
-for the gate runner to seal with its ReportSigner; truths only accepts sealed reports.
+for the gate runner to seal with its ReportSigner; telperion only accepts sealed reports.
 
 - codeowners: `declared_owner` facts from CODEOWNERS
 - python_graph: `depends_on` (path -> path) and `exports` (path -> symbol) via `ast`
@@ -13,8 +13,8 @@ import ast
 import os
 from pathlib import Path
 
-from truths import EntityRef, GateReport, Observation
-from truths.schema import EntityKind, GateKind, Predicate, Sandbox
+from telperion import EntityRef, GateReport, Observation
+from telperion.schema import EntityKind, GateKind, Predicate, Sandbox
 
 CODEOWNERS_LOCATIONS = (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS")  # GitHub's lookup order
 SKIP_DIRS = {".git", ".fleet", ".venv", "venv", "node_modules", "__pycache__", "build", "dist", ".tox", ".mypy_cache"}

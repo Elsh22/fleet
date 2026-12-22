@@ -1,7 +1,9 @@
-# fleet + truths (build steps 1-5, step 6 item 1, model tiers)
+# fleet (build steps 1-5, step 6 item 1, model tiers)
 
-Python 3.11+, standard library + sqlite3 + tomllib only. No model or network calls.
+Python 3.11+, standard library plus one dependency: the released `telperion==0.1.*` (the fact layer,
+https://github.com/Elsh22/Telperion). No model or network calls.
 
+    python3 -m pip install .                            # pulls telperion from PyPI; never install it from a checkout
     python3 -m unittest discover -s tests/contract -v
     python3 -m fleet.transitions --render-spec          # print SPEC section 5
     python3 -m fleet.transitions --write-spec SPEC.md   # refresh the generated block
@@ -26,12 +28,9 @@ fleet/
 - status.py: `python3 -m fleet.status [--db fleet.db]` (missions, cost per merged mission by tier)
 - egress.py: logging/enforcing CONNECT proxy (standalone; the sidecar runs it); `python3 -m fleet.egress probe -- <cmd>` (see EGRESS.md)
 
-truths/ (never imports fleet)
-- schema.py: frozen Fact schema v1
-- reports.py: GateReport plus an HMAC ReportSigner
-- api.py: TruthStore; record() accepts only sealed gate reports
+truths/: deprecated shim, an alias of `telperion` (removed in a later version)
 
-tests/contract/: test_store, test_scenarios, test_policy, test_truths, test_adapters, test_sandbox, test_deps, test_tiers (fixtures/ holds real CLI output)
+tests/contract/: test_store, test_scenarios, test_policy, test_truths (pinned telperion + analysis gates), test_telperion_pin, test_adapters, test_sandbox, test_deps, test_tiers (fixtures/ holds real CLI output)
 
 Docker integration tests (on the Mac):
 

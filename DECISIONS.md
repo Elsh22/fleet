@@ -2,6 +2,13 @@
 
 The spec is frozen; every change gets an entry here.
 
+## 2026-12-21, v0.4.11
+- **`truths` moved out to Telperion; fleet pins the release.** `telperion==0.1.*` is fleet's only dependency (new pyproject.toml). Fleet code imports `telperion` directly. `truths/` is now a pure alias shim (`truths.X is telperion.X`) that emits a DeprecationWarning, kept for one version.
+  - Why pin a release: fleet seals its gate evidence with Telperion, and fleet builds Telperion. If fleet imported a Telperion working copy, a lane editing Telperion would be editing the code that judges its own work. Fleet moves to a newer Telperion only after it's released and a human bumps the pin.
+  - `tests/contract/test_telperion_pin.py` fails when the installed telperion isn't 0.1.x, is a dev build, is editable or installed from a local path, or is imported from anywhere but its installed files (a copy in the repo or a checkout on sys.path). It also fails if the shim stops being a pure alias or holds code, or if the pinned release can't read the golden database written by truths v0.4.9.
+  - The boundary test that keeps gate modules off the adapters now locates `telperion.api` through the import system, since it's no longer in the repo.
+  - CI installs fleet (and so telperion from PyPI) before running the tests.
+
 ## 2026-12-21, v0.4.10
 - **`fleet status` shows fresh input, cached input and output as separate columns, never one sum.** In v0.4.9, TOK/MERGED summed input (cache included) and output. Cached input is billed at a fraction of fresh input, and Claude agent loops are mostly cache reads, so the sum made Claude look several times more expensive than it is. `cost_by_tier` adds `fresh_input_tokens` and `fresh_input_per_merged_mission`, `cached_input_per_merged_mission` and `output_per_merged_mission`, per tier and in total. `tokens_per_merged_mission` stays in the data for compatibility but is no longer displayed.
 
