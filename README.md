@@ -4,6 +4,7 @@ Python 3.11+, standard library plus one dependency: the released `telperion==0.1
 https://github.com/Elsh22/Telperion). No model or network calls.
 
     python3 -m pip install --require-hashes --only-binary=:all: -r requirements.lock   # released telperion, hash-checked
+    # bump: edit requirements.in, then: pip-compile --allow-unsafe --generate-hashes --no-emit-index-url --output-file=requirements.lock --strip-extras requirements.in
     python3 -m unittest discover -s tests/contract -v
     python3 -m fleet.transitions --render-spec          # print SPEC section 5
     python3 -m fleet.transitions --write-spec SPEC.md   # refresh the generated block

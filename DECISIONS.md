@@ -6,7 +6,8 @@ The spec is frozen; every change gets an entry here.
 - **Fleet's own dependencies are hash-locked.** Fleet demands hashed lockfiles from every repo it builds, but v0.4.11 installed `telperion==0.1.*` unlocked. `requirements.lock` now pins `telperion==0.1.0` with the sha256 of both PyPI files. CI installs only from it (`--require-hashes --only-binary=:all:`) and runs fleet from the tree, so no build backend is fetched unlocked either.
   - `pyproject.toml` keeps the range `telperion==0.1.*` for anyone installing fleet as a package. The lock is what fleet's own CI and lanes use.
   - `test_lockfile_is_exact_hashed_and_installed`: the lock must name exactly telperion at an exact 0.1.x with at least one sha256, matching the installed version. `test_declared_pin` reads pyproject.toml directly, since fleet itself is no longer pip-installed in CI.
-  - Bumping Telperion: release it (your approval), copy both hashes from PyPI, update the lock in a PR.
+  - The lock is generated, never hand-written: `requirements.in` names the exact approved release, and `pip-compile --allow-unsafe --generate-hashes --no-emit-index-url --output-file=requirements.lock --strip-extras requirements.in` (pip-tools 7.7.0) writes it with the sha256 of both PyPI files; the command is in the lock's header. A test checks the header, that requirements.in pins the same version, and that the installed version matches.
+  - Bumping Telperion: release it (your approval), change the version in requirements.in, rerun the command, and open a PR.
 
 ## 2026-12-21, v0.4.11
 - **`truths` moved out to Telperion; fleet pins the release.** `telperion==0.1.*` is fleet's only dependency (new pyproject.toml). Fleet code imports `telperion` directly. `truths/` is now a pure alias shim (`truths.X is telperion.X`) that emits a DeprecationWarning, kept for one version.
