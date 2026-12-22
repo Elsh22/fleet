@@ -2,6 +2,9 @@
 
 The spec is frozen; every change gets an entry here.
 
+## 2026-12-21, v0.4.10
+- **`fleet status` shows fresh input, cached input and output as separate columns, never one sum.** In v0.4.9, TOK/MERGED summed input (cache included) and output. Cached input is billed at a fraction of fresh input, and Claude agent loops are mostly cache reads, so the sum made Claude look several times more expensive than it is. `cost_by_tier` adds `fresh_input_tokens` and `fresh_input_per_merged_mission`, `cached_input_per_merged_mission` and `output_per_merged_mission`, per tier and in total. `tokens_per_merged_mission` stays in the data for compatibility but is no longer displayed.
+
 ## 2026-12-20, v0.4.9
 - **Token counts normalized across vendors.** Anthropic's `usage.input_tokens` is only the uncached remainder: cache writes and reads are separate fields. In a Claude Code loop most of the prompt is cache reads, so v0.4.8's "compare tiers by tokens" made Claude look 10-100x cheaper than Codex or Gemini, which count cached tokens inside the prompt total.
   - `AdapterResult.input_tokens` is now every prompt token read, for every CLI. For Claude that's input + cache_creation + cache_read.

@@ -266,6 +266,28 @@ class TestCostByTier(unittest.TestCase):
         empty = Store(":memory:").cost_by_tier()
         self.assertIsNone(empty["cost_per_merged_mission_usd"])
 
+    def test_fresh_and_cached_input_shown_apart(self):
+        st = Store(":memory:")
+        st.create_mission("T1", title="T1", acceptance_cmd="pytest")
+        # Claude-shaped: 88,012 read, 85,000 of it from cache; Codex-shaped: 900 read, 800 cached
+        st.record_adapter_run("T1", {"tier": "build", "input_tokens": 88_012, "cached_input_tokens": 85_000,
+                                     "output_tokens": 900}, phase="build")
+        st.record_adapter_run("T1", {"tier": "scout", "input_tokens": 900, "cached_input_tokens": 800,
+                                     "output_tokens": 50}, phase="scout")
+        st.conn.execute("UPDATE missions SET state='merged' WHERE id='T1'")
+        c = st.cost_by_tier()
+        b = c["tiers"]["build"]
+        self.assertEqual((b["fresh_input_per_merged_mission"], b["cached_input_per_merged_mission"],
+                          b["output_per_merged_mission"]), (3_012, 85_000, 900))
+        self.assertEqual((c["fresh_input_per_merged_mission"], c["cached_input_per_merged_mission"]), (3_112, 85_800))
+        text = render(st)
+        for col in ("FRESH IN", "CACHED IN", "OUT"):
+            self.assertIn(col, text)
+        self.assertNotIn("TOK/MERGED", text, "no single summed token column")
+        build_line = next(line for line in text.splitlines() if line.strip().startswith("build"))
+        self.assertIn("3012", build_line)
+        self.assertIn("85000", build_line)
+
 
 # ---------- boundary: gates, policy, merge never touch adapters ----------
 

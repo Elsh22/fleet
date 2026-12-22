@@ -644,11 +644,20 @@ class Store:
             t["cost_usd"] = round(t["cost_usd"], 6)
             t["cost_per_merged_mission_usd"] = per(t["cost_usd"])
             t["tokens_per_merged_mission"] = per(t["input_tokens"] + t["output_tokens"])
+            # Kept apart (v0.4.10): cached input is billed at a fraction of fresh input, and Claude
+            # agent loops are mostly cache reads, so one summed number overstates Claude's usage.
+            t["fresh_input_tokens"] = max(t["input_tokens"] - t["cached_input_tokens"], 0)
+            t["fresh_input_per_merged_mission"] = per(t["fresh_input_tokens"])
+            t["cached_input_per_merged_mission"] = per(t["cached_input_tokens"])
+            t["output_per_merged_mission"] = per(t["output_tokens"])
         runs = sum(t["runs"] for t in tiers.values())
         costed = sum(t["runs_with_cost"] for t in tiers.values())
         return {"merged_missions": merged, "tiers": tiers, "runs": runs, "runs_with_cost": costed,
                 "cost_per_merged_mission_usd": per(sum(t["cost_usd"] for t in tiers.values())),
-                "tokens_per_merged_mission": per(sum(t["input_tokens"] + t["output_tokens"] for t in tiers.values()))}
+                "tokens_per_merged_mission": per(sum(t["input_tokens"] + t["output_tokens"] for t in tiers.values())),
+                "fresh_input_per_merged_mission": per(sum(t["fresh_input_tokens"] for t in tiers.values())),
+                "cached_input_per_merged_mission": per(sum(t["cached_input_tokens"] for t in tiers.values())),
+                "output_per_merged_mission": per(sum(t["output_tokens"] for t in tiers.values()))}
 
     # ---------- merge intents ----------
 
