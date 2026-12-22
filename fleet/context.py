@@ -188,7 +188,7 @@ class ContextPack:
 
 def build_context_pack(root: str | Path, scope_paths: Iterable[str], mission_text: str,
                        truths=None, repo: str | None = None) -> ContextPack:
-    """`truths` is an optional truths.api.TruthStore. Only verified facts are used; stale facts
+    """`truths` is an optional telperion.TruthStore. Only verified facts are used; stale facts
     are left out, since the spec says they're hints at most, never scope."""
     root = Path(root)
     scope = tuple(scope_paths)
@@ -199,7 +199,7 @@ def build_context_pack(root: str | Path, scope_paths: Iterable[str], mission_tex
     deps: dict[str, tuple[str, ...]] = {}
     covers: dict[str, tuple[str, ...]] = {}
     if truths is not None:
-        from truths.schema import EntityKind, EntityRef, Predicate
+        from telperion.schema import EntityKind, EntityRef, Predicate
         for f in files:
             ref = EntityRef(EntityKind.PATH, f)
             ex = [x.object.id.split("::", 1)[-1] for x in truths.get(ref, Predicate.EXPORTS, repo=repo)

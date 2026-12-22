@@ -4,6 +4,7 @@ plus the 6a follow-ups (skipped install scripts, dependency diff, pip path, base
 from __future__ import annotations
 
 import ast
+import importlib.util
 import json
 import os
 import subprocess
@@ -146,9 +147,9 @@ class TestContextPack(Tree):
         self.assertLessEqual(len(pack.render(max_chars=200)), 200)
 
     def test_uses_only_verified_truths(self):
-        from truths.api import TruthStore
-        from truths.reports import GateReport, ReportSigner
-        from truths.schema import EntityKind, EntityRef, Observation, Predicate
+        from telperion.api import TruthStore
+        from telperion.reports import GateReport, ReportSigner
+        from telperion.schema import EntityKind, EntityRef, Observation, Predicate
         signer = ReportSigner(b"k" * 32)
         ts = TruthStore(":memory:", signer)
         ob = Observation(EntityRef(EntityKind.PATH, "src/up/retry.py"), Predicate.EXPORTS,
@@ -293,7 +294,7 @@ class TestCostByTier(unittest.TestCase):
 
 GATE_MODULES = ("fleet.gates", "fleet.deps", "fleet.bundles", "fleet.policy", "fleet.store", "fleet.sandbox",
                 "fleet.transitions", "fleet.secrets_scan", "fleet.analysis", "fleet.context", "fleet.tiers",
-                "fleet.status", "truths.api")
+                "fleet.status", "telperion.api")
 
 
 class TestBoundary(unittest.TestCase):
@@ -306,7 +307,9 @@ class TestBoundary(unittest.TestCase):
 
     def test_no_adapter_import_statements(self):
         for mod in GATE_MODULES:
-            src = (REPO / (mod.replace(".", "/") + ".py")).read_text()
+            # fleet.* from the repo tree (never an installed copy); telperion.api is installed, not in-repo
+            path = REPO / (mod.replace(".", "/") + ".py") if mod.startswith("fleet.") else Path(importlib.util.find_spec(mod).origin)
+            src = path.read_text()
             for node in ast.walk(ast.parse(src)):
                 names = []
                 if isinstance(node, ast.ImportFrom) and node.module:

@@ -1,0 +1,181 @@
+{
+  "facts": {
+    "2d003f416314120b774bc79035a1904b99b3235a989e7005bfca03f0b0043acf": {
+      "commit": "c1",
+      "created_at": "2026-12-21T20:00:00-05:00",
+      "depends_on_paths": [
+        "src/a.py"
+      ],
+      "evidence": {
+        "command_hash": "sha256:c3b206874e8a7a233c1954889847b7d584a619e7ae1a29c44cfa2f1b06214867",
+        "gate": "pytest",
+        "gate_kind": "test",
+        "output_hash": "sha256:2689367b205c16ce32ed4200942b8b8b1e262dfc70d9bc9fbc77c49699a4f1df",
+        "ran_at": "2026-12-21T20:00:00-05:00",
+        "report_id": "sha256:7fd5aa27dd58c2d3b67c18e1d9cfa273f958506551896fb33219f954b0deb54c",
+        "runner_config_hash": "sha256:a05302635cdb293f1fae78df5e23a81d339772da1c49da825e856b3b39c3655b",
+        "sandbox": "docker-nonet"
+      },
+      "id": "2d003f416314120b774bc79035a1904b99b3235a989e7005bfca03f0b0043acf",
+      "last_verified_commit": "c2",
+      "object": "c1",
+      "predicate": "passes",
+      "provenance": {
+        "asset": "codex",
+        "mission": "G1"
+      },
+      "repo": "golden",
+      "schema_version": "1",
+      "status": "verified",
+      "subject": {
+        "id": "tests/test_a.py::test_x",
+        "kind": "test"
+      },
+      "verified_at": "2026-12-21T20:00:00-05:00"
+    },
+    "52cba7101f7ff6e51d3a7bed585b602babf145ea2c3ff37876d29eaebbdacae1": {
+      "commit": "c1",
+      "created_at": "2026-12-21T20:00:00-05:00",
+      "depends_on_paths": [
+        "src/b.py"
+      ],
+      "evidence": {
+        "command_hash": "sha256:c3b206874e8a7a233c1954889847b7d584a619e7ae1a29c44cfa2f1b06214867",
+        "gate": "pytest",
+        "gate_kind": "test",
+        "output_hash": "sha256:91bd58c83335b24dadd9f8ebb7aa193b272dd033949486fca9499c4e0bb7d1ab",
+        "ran_at": "2026-12-21T20:00:00-05:00",
+        "report_id": "sha256:d3159b7d937f61c85494f8868ea5b5a9d3bfe45207b7a6116c29e3094fa6903c",
+        "runner_config_hash": "sha256:a05302635cdb293f1fae78df5e23a81d339772da1c49da825e856b3b39c3655b",
+        "sandbox": "docker-nonet"
+      },
+      "id": "52cba7101f7ff6e51d3a7bed585b602babf145ea2c3ff37876d29eaebbdacae1",
+      "last_verified_commit": "c1",
+      "object": "c1",
+      "predicate": "fails",
+      "provenance": {
+        "asset": "codex",
+        "mission": "G1"
+      },
+      "repo": "golden",
+      "schema_version": "1",
+      "status": "verified",
+      "subject": {
+        "id": "tests/test_b.py::test_y",
+        "kind": "test"
+      },
+      "verified_at": "2026-12-21T20:00:00-05:00"
+    },
+    "7e0a967d54b7b9339a0fd79172a371eb9042cc5290414b76eca2480f9a99c1a9": {
+      "commit": "c1",
+      "created_at": "2026-12-21T20:00:00-05:00",
+      "depends_on_paths": [
+        "src/b.py"
+      ],
+      "evidence": {
+        "command_hash": "sha256:c3b206874e8a7a233c1954889847b7d584a619e7ae1a29c44cfa2f1b06214867",
+        "gate": "pytest",
+        "gate_kind": "test",
+        "output_hash": "sha256:2689367b205c16ce32ed4200942b8b8b1e262dfc70d9bc9fbc77c49699a4f1df",
+        "ran_at": "2026-12-21T20:00:00-05:00",
+        "report_id": "sha256:8737e835f12d3314e3ac70e9d67839d1e064aad6f6257806984875bec5be7712",
+        "runner_config_hash": "sha256:a05302635cdb293f1fae78df5e23a81d339772da1c49da825e856b3b39c3655b",
+        "sandbox": "docker-nonet"
+      },
+      "id": "7e0a967d54b7b9339a0fd79172a371eb9042cc5290414b76eca2480f9a99c1a9",
+      "last_verified_commit": "c1",
+      "object": "c1",
+      "predicate": "passes",
+      "provenance": {
+        "asset": "codex",
+        "mission": "G1"
+      },
+      "repo": "golden",
+      "schema_version": "1",
+      "status": "retracted",
+      "subject": {
+        "id": "tests/test_b.py::test_y",
+        "kind": "test"
+      },
+      "verified_at": "2026-12-21T20:00:00-05:00"
+    },
+    "acf20aa10accf30745ee2cffc96fd4cceb4798143e4d191998de62a15f90bcf1": {
+      "commit": "c1",
+      "created_at": "2026-12-21T20:00:00-05:00",
+      "depends_on_paths": [
+        "src/a.py"
+      ],
+      "evidence": {
+        "command_hash": "sha256:c3b206874e8a7a233c1954889847b7d584a619e7ae1a29c44cfa2f1b06214867",
+        "gate": "pygraph",
+        "gate_kind": "analysis",
+        "output_hash": "sha256:2689367b205c16ce32ed4200942b8b8b1e262dfc70d9bc9fbc77c49699a4f1df",
+        "ran_at": "2026-12-21T20:00:00-05:00",
+        "report_id": "sha256:5448d0bcc81e81dac955e53dcd07c1ca02c9b346673cb3735c9b8d75beee0baa",
+        "runner_config_hash": null,
+        "sandbox": "static"
+      },
+      "id": "acf20aa10accf30745ee2cffc96fd4cceb4798143e4d191998de62a15f90bcf1",
+      "last_verified_commit": "c1",
+      "object": {
+        "id": "src/b.py",
+        "kind": "path"
+      },
+      "predicate": "depends_on",
+      "provenance": {
+        "asset": "codex",
+        "mission": "G1"
+      },
+      "repo": "golden",
+      "schema_version": "1",
+      "status": "stale",
+      "subject": {
+        "id": "src/a.py",
+        "kind": "path"
+      },
+      "verified_at": "2026-12-21T20:00:00-05:00"
+    }
+  },
+  "history": {
+    "2d003f416314120b774bc79035a1904b99b3235a989e7005bfca03f0b0043acf": [
+      {
+        "from_status": null,
+        "to_status": "verified"
+      },
+      {
+        "from_status": "verified",
+        "to_status": "stale"
+      },
+      {
+        "from_status": "stale",
+        "to_status": "verified"
+      }
+    ],
+    "52cba7101f7ff6e51d3a7bed585b602babf145ea2c3ff37876d29eaebbdacae1": [
+      {
+        "from_status": null,
+        "to_status": "verified"
+      }
+    ],
+    "7e0a967d54b7b9339a0fd79172a371eb9042cc5290414b76eca2480f9a99c1a9": [
+      {
+        "from_status": null,
+        "to_status": "verified"
+      },
+      {
+        "from_status": "verified",
+        "to_status": "retracted"
+      }
+    ],
+    "acf20aa10accf30745ee2cffc96fd4cceb4798143e4d191998de62a15f90bcf1": [
+      {
+        "from_status": null,
+        "to_status": "verified"
+      },
+      {
+        "from_status": "verified",
+        "to_status": "stale"
+      }
+    ]
+  }
+}

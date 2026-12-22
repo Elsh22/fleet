@@ -1,4 +1,4 @@
-"""Contract and attack tests for truths (SPEC v0.4.1 build step 3)."""
+"""Contract and attack tests for the pinned telperion release, as fleet uses it (was truths, SPEC v0.4.1 step 3)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 from fleet.analysis import run_codeowners_gate, run_python_graph_gate
-from truths import (
+from telperion import (
     EntityRef,
     ForgedEvidenceError,
     GateReport,
@@ -22,8 +22,8 @@ from truths import (
     UnpinnedRunnerError,
     runner_config_hash,
 )
-from truths.reports import ReportError
-from truths.schema import EntityKind, GateKind, Predicate, Sandbox, Status
+from telperion.reports import ReportError
+from telperion.schema import EntityKind, GateKind, Predicate, Sandbox, Status
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 KEY = b"k" * 32

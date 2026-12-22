@@ -1,0 +1,2 @@
+# Input for requirements.lock. Approved Telperion release only (exact version).
+telperion==0.1.0
