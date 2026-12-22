@@ -103,6 +103,42 @@ class TestGateCommand(unittest.TestCase):
                 gate_argv("img", Path("/w"), ["true"], name="g", ro_files=[(str(p.path), bad)])
 
 
+class TestTestpathsAreArguments(unittest.TestCase):
+    def test_pinned_testpaths_passed_explicitly(self):
+        p = pin(tempfile.mkdtemp(), GATE)
+        argv = gate_pytest_argv(p)
+        self.assertEqual(argv[argv.index("--") + 1:], ["tests", "pkg/tests"])
+        argv = gate_pytest_argv(p, ["tests/test_a.py::test_x"])
+        self.assertEqual(argv[argv.index("--") + 1:], ["tests/test_a.py::test_x"])
+
+    @unittest.skipUnless(find_spec("pytest"), "needs pytest")
+    def test_symlinked_rootdir_is_caught_not_trusted(self):
+        """macOS: /var -> /private/var. A rootdir spelled through a symlink makes pytest ignore
+        ini testpaths and write ../ ids. Explicit testpaths keep the decoy out, and the ../ ids
+        make the run unjudgeable instead of quietly wrong."""
+        from fleet.baseline import judge, parse_pytest_report
+        from fleet.transitions import MissionEvent
+        with tempfile.TemporaryDirectory() as d:
+            real = Path(d).resolve() / "real"
+            work = real / "w"
+            (work / "tests").mkdir(parents=True)
+            (work / "decoy").mkdir()
+            (work / "tests" / "test_a.py").write_text("def test_a():\n    assert True\n")
+            (work / "decoy" / "test_d.py").write_text("def test_d():\n    assert True\n")
+            link = Path(d).resolve() / "link"
+            link.symlink_to(real)
+            p = pin(Path(d) / "state", PytestGate(testpaths=("tests",)))
+            argv = gate_pytest_argv(p)
+            argv[argv.index("-c") + 1] = str(p.path)
+            argv[argv.index("--rootdir=/work")] = f"--rootdir={link / 'w'}"
+            out = subprocess.run([sys.executable, *argv[1:]], cwd=work, env={**os.environ, **PYTEST_ENV},
+                                 capture_output=True, text=True, timeout=120).stdout
+            self.assertNotIn("test_d", out)
+            r = parse_pytest_report(out)
+            self.assertTrue(r.bad_ids, out)
+            self.assertEqual(judge(r, None).event, MissionEvent.ENV_FAILURE)
+
+
 class TestTelperionPinsIt(unittest.TestCase):
     def test_only_the_rendered_config_records_behavioral_facts(self):
         text = render_pytest_config(GATE)
@@ -124,7 +160,7 @@ class TestTelperionPinsIt(unittest.TestCase):
 class TestRealPytestIgnoresRepoConfig(unittest.TestCase):
     def test_repo_config_files_cannot_deselect_or_redirect(self):
         with tempfile.TemporaryDirectory() as d:
-            root = Path(d)
+            root = Path(d).resolve()   # macOS: /var is a symlink to /private/var; rootdir must match cwd
             work = root / "work"
             for sub in ("tests", "pkg/tests", "decoy"):
                 (work / sub).mkdir(parents=True)
@@ -142,7 +178,8 @@ class TestRealPytestIgnoresRepoConfig(unittest.TestCase):
             argv = gate_pytest_argv(p)
             argv[argv.index("-c") + 1] = str(p.path)            # the container would see it at CONFIG_MOUNT
             argv[argv.index("--rootdir=/work")] = f"--rootdir={work}"
-            argv = [sys.executable, *argv[1:], "--strict-markers"]
+            argv.insert(argv.index("--"), "--strict-markers")
+            argv = [sys.executable, *argv[1:]]
             env = {**os.environ, **PYTEST_ENV}
             out = subprocess.run(argv, cwd=work, env=env, capture_output=True, text=True, timeout=120)
             self.assertEqual(out.returncode, 1, out.stdout + out.stderr)
