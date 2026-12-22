@@ -20,6 +20,8 @@ from enum import IntEnum
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterable
 
+from fleet.runner_config import PytestGate
+
 CONFIG_VERSION = 1
 
 
@@ -137,6 +139,7 @@ class FleetConfig:
     budgets: Budgets
     assets: tuple[Asset, ...]
     routing: Routing = field(default_factory=Routing)
+    pytest_gate: PytestGate = field(default_factory=PytestGate)
     policy_hash: str = field(default="", compare=False)
 
     def enabled_vendors(self) -> set[str]:
@@ -154,7 +157,9 @@ class FleetConfig:
 
 
 _ALLOWED = {
-    "": {"fleet", "repo", "policy", "assets", "routing"},
+    "": {"fleet", "repo", "policy", "assets", "routing", "gates"},
+    "gates": {"pytest"},
+    "gates.pytest": {"testpaths", "plugins", "markers"},
     "routing": {"scout", "review_tier"},
     "assets.*.models": set(TIERS),
     "fleet": {"version"},
@@ -302,10 +307,27 @@ def parse_config(data: dict[str, Any]) -> FleetConfig:
         if isinstance(scout, bool) and review_tier in TIERS:
             routing = Routing(scout, review_tier)
 
+    pytest_gate = PytestGate()
+    g = data.get("gates", {})
+    if not isinstance(g, dict):
+        p.append("[gates] must be a table")
+    else:
+        _check_keys(p, "gates", g, "gates")
+        gp = g.get("pytest", {})
+        if not isinstance(gp, dict):
+            p.append("[gates.pytest] must be a table")
+        else:
+            _check_keys(p, "gates.pytest", gp, "gates.pytest")
+            cand = PytestGate(*(_str_list(p, f"[gates.pytest] {k}", gp.get(k, [])) for k in ("testpaths", "plugins", "markers")))
+            bad = cand.problems()
+            p.extend(bad)
+            if not bad:
+                pytest_gate = cand
+
     if p:
         raise PolicyConfigError(p)
     cfg = FleetConfig(target_ref, autonomy, protected, l1_cap, two_person, tuple(risks), budgets, tuple(assets),
-                      routing)
+                      routing, pytest_gate)
     return _with_hash(cfg)
 
 
@@ -334,6 +356,9 @@ def _canonical(cfg: FleetConfig) -> dict[str, Any]:
     # Additive: configs without models or with default routing keep the hash they had before.
     if any(a.models for a in cfg.assets):
         out["models"] = {a.name: dict(a.models) for a in cfg.assets if a.models}
+    if cfg.pytest_gate != PytestGate():
+        out["gates.pytest"] = {"testpaths": list(cfg.pytest_gate.testpaths), "plugins": list(cfg.pytest_gate.plugins),
+                               "markers": list(cfg.pytest_gate.markers)}
     if cfg.routing != Routing():
         out["routing"] = {"scout": cfg.routing.scout, "review_tier": cfg.routing.review_tier}
     return out

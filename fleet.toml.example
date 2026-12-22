@@ -22,6 +22,13 @@ review_minutes = 10
 # max_autonomy = "L1"
 # paths = ["crates/mw-crypto/**"]
 
+# Test gates run with a pytest config fleet generates from this table, never the repo's own
+# pytest.ini/pyproject/setup.cfg/tox.ini. Changing it changes the policy hash and the pinned config.
+# [gates.pytest]
+# testpaths = ["tests"]
+# plugins = []            # loaded with -p (plugin autoload is off)
+# markers = ["slow: long-running tests"]
+
 # Egress hosts: settle each with `python3 -m fleet.egress probe -- <signed-in CLI command>`.
 # Measured 2026-12-20, signed out: claude 2.1.353 -> api.anthropic.com;
 # codex 0.179.0 -> ab.chatgpt.com, github.com (neither belongs on a lane allowlist);
