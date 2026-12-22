@@ -203,6 +203,14 @@ class TestJudge(unittest.TestCase):
         self.assertEqual(judge(lane, self.BASE, acceptance=acc, acceptance_results=red).event,
                          MissionEvent.GATE_FAILED)
 
+    def test_ids_outside_rootdir_make_a_run_unjudgeable(self):
+        bad = TestResults({"../../symt/w/tests/test_a.py::test_a": "passed"}, 1)
+        self.assertEqual(bad.bad_ids, ("../../symt/w/tests/test_a.py::test_a",))
+        self.assertEqual(judge(bad, self.BASE).event, MissionEvent.ENV_FAILURE)
+        self.assertFalse(Baseline(KEY, 0, bad, "t").usable)
+        self.assertEqual(judge(results(["t::a", "t::b", "t::c"], ["t::red"]), Baseline(KEY, 0, bad, "t")).event,
+                         MissionEvent.ENV_FAILURE)
+
     def test_no_baseline_is_env_failure(self):
         self.assertEqual(judge(results(["t::a"]), None).event, MissionEvent.ENV_FAILURE)
 
@@ -211,7 +219,7 @@ class TestJudge(unittest.TestCase):
 class TestRealPytestBaseline(unittest.TestCase):
     def test_target_then_lane_with_real_pytest(self):
         with tempfile.TemporaryDirectory() as d:
-            root = Path(d)
+            root = Path(d).resolve()   # macOS: /var is a symlink to /private/var; rootdir must match cwd
             p = pin(root / "state", PytestGate(testpaths=("tests",)))
 
             def run_in(work: Path):

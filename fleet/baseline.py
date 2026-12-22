@@ -55,6 +55,13 @@ class TestResults:
     def passed(self) -> frozenset[str]:
         return frozenset(t for t, o in self.outcomes.items() if o == "passed")
 
+    @property
+    def bad_ids(self) -> tuple[str, ...]:
+        """Node ids that aren't repo-relative. pytest writes `../../x/test_a.py::t` when rootdir
+        and cwd disagree (a symlinked path), and then ids can't be matched against a baseline
+        or quarantine list, and ini testpaths are ignored. Such a run can't be judged (v0.4.16)."""
+        return tuple(sorted(t for t in self.outcomes if t.startswith(("/", "../")) or "/../" in t))
+
 
 def parse_pytest_report(output: str) -> TestResults:
     """Per-test outcomes from `-rA` summary lines, the count from the final summary line.
@@ -110,7 +117,7 @@ class Baseline:
     @property
     def usable(self) -> bool:
         """pytest exit 2-4 (interrupted, internal error, usage error) means it didn't really run."""
-        return self.exit_code in _OK_EXITS
+        return self.exit_code in _OK_EXITS and not self.results.bad_ids
 
     @classmethod
     def from_run(cls, key: BaselineKey, exit_code: int, output: str) -> "Baseline":
@@ -266,6 +273,10 @@ def judge(lane: TestResults, baseline: Baseline | None, *, acceptance: Iterable[
         why = "no baseline" if baseline is None else f"baseline run exited {baseline.exit_code}"
         return GateVerdict(MissionEvent.ENV_FAILURE, tuple(sorted(lane.failures)),
                            f"{why}; the lane can't be judged without the target's results")
+    if lane.bad_ids:
+        return GateVerdict(MissionEvent.ENV_FAILURE, (),
+                           f"the lane's test ids aren't repo-relative (e.g. {lane.bad_ids[0]}): rootdir and the "
+                           f"working directory disagree, so the run can't be judged")
     if allowed_deletions < 0:
         raise ValueError("allowed_deletions can't be negative")
     floor = baseline.results.collected - allowed_deletions

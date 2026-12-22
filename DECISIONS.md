@@ -2,6 +2,12 @@
 
 The spec is frozen; every change gets an entry here.
 
+## 2026-12-21, v0.4.16
+- **Found on the first macOS run: a rootdir spelled through a symlink breaks pytest quietly.** On macOS, `/var` is a symlink to `/private/var`, so the temp dirs the real-pytest tests used gave `--rootdir=/var/...` while the working directory resolved to `/private/var/...`. pytest then (a) ignored the ini `testpaths`, which it only uses when run from the rootdir, and collected everything, including the decoy, and (b) wrote node ids like `../../../../var/.../tests/test_a.py::test_a`. All three real-pytest tests failed there and passed on Linux CI. In the gate container `/work` is a real path, so production wasn't affected, but nothing would have caught it if it were.
+  - `gate_pytest_argv` passes the pinned testpaths as arguments when no tests are named, so collection never depends on pytest's rootdir check.
+  - `TestResults.bad_ids`: any node id that's absolute or contains `../` makes the run unjudgeable. A baseline with one is unusable, and a lane with one gets `env_failure`. Wrong ids can't be matched against a baseline or quarantine list, so they must never be trusted.
+  - The tests resolve their temp dirs. A new real-pytest test builds a symlinked rootdir on purpose and checks that the decoy stays out and the run is refused. Running the old tests with a symlinked TMPDIR reproduced all three macOS failures, and they pass with this change.
+
 ## 2026-12-21, v0.4.15
 - **Baseline cache and the baseline-relative pass (gates step 6b, item 2).** `fleet/baseline.py`.
   - The baseline is the pinned gate run on the target commit, with the same image, deps cache and pinned runner config. It's cached per key: repo, full 40-hex target sha, image, deps cache key, runner config hash and gate. Changing any of these is a miss.

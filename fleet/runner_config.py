@@ -84,6 +84,7 @@ class PinnedRunnerConfig:
     hash: str                   # telperion.runner_config_hash(text)
     path: Path                  # read-only, content-addressed, under fleet's state dir
     plugins: tuple[str, ...] = field(default=())
+    testpaths: tuple[str, ...] = field(default=())
 
     def mount(self) -> tuple[str, str]:
         """(host path, container path) for a read-only bind mount."""
@@ -122,7 +123,7 @@ def pin(state_dir: str | Path, gate: PytestGate) -> PinnedRunnerConfig:
         finally:
             tmp.unlink(missing_ok=True)
         verify(path, h)
-    return PinnedRunnerConfig(text, h, path, tuple(gate.plugins))
+    return PinnedRunnerConfig(text, h, path, tuple(gate.plugins), tuple(gate.testpaths))
 
 
 def verify(path: str | Path, expected_hash: str) -> None:
@@ -137,6 +138,11 @@ def verify(path: str | Path, expected_hash: str) -> None:
 
 
 def gate_pytest_argv(pinned: PinnedRunnerConfig, tests: Iterable[str] = (), *, junit_path: str | None = None) -> list[str]:
-    """The repo-test gate command: fleet's pinned file at CONFIG_MOUNT, its plugins by -p."""
+    """The repo-test gate command: fleet's pinned file at CONFIG_MOUNT, its plugins by -p.
+
+    With no explicit tests, the pinned testpaths are passed as arguments too. pytest uses the ini
+    `testpaths` only when it's run from the rootdir, and silently collects everything otherwise
+    (found on macOS, where /var is a symlink to /private/var, v0.4.16)."""
     from fleet.gates import pinned_pytest_argv
+    tests = list(tests) or list(pinned.testpaths)
     return pinned_pytest_argv(CONFIG_MOUNT, tests, plugins=pinned.plugins, junit_path=junit_path)

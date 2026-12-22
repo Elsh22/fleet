@@ -421,7 +421,7 @@ class TestGateHelpers(unittest.TestCase):
         from pathlib import Path
         from fleet.gates import PYTEST_ENV
         with tempfile.TemporaryDirectory() as d:
-            root = Path(d)
+            root = Path(d).resolve()   # macOS: /var is a symlink to /private/var; rootdir must match cwd
             (root / "fleet").mkdir()
             (root / "fleet" / "pytest.ini").write_text("[pytest]\n")
             work = root / "work"
