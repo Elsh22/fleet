@@ -48,8 +48,8 @@ def _plain(x):
 class TestPinnedRelease(unittest.TestCase):
     def test_installed_version_is_pinned(self):
         v = md.version("telperion")
-        self.assertTrue(v.startswith(PIN), f"telperion {v} installed; fleet pins {PIN}*")
-        self.assertNotIn("dev", v, "a dev build is a working copy, not a release")
+        # a final release only: no dev, pre (a/b/rc), post or local (+...) versions
+        self.assertRegex(v, r"^0\.1\.\d+$", f"telperion {v} installed; fleet pins a final {PIN}x release")
         self.assertEqual(telperion.__version__, v)
 
     def test_imported_from_the_installed_distribution(self):
@@ -57,15 +57,17 @@ class TestPinnedRelease(unittest.TestCase):
         installed = Path(dist.locate_file("telperion/__init__.py")).resolve()
         imported = Path(telperion.__file__).resolve()
         self.assertEqual(imported, installed, f"telperion imported from {imported}, not its installed files")
-        self.assertFalse(imported.is_relative_to(REPO_ROOT), "a telperion copy inside the fleet repo is on sys.path")
         self.assertIn(imported.parent.parent.name, ("site-packages", "dist-packages"))
+        if imported.is_relative_to(REPO_ROOT):  # a repo-local .venv is fine; a shadow copy in the tree is not
+            self.assertTrue({"site-packages", "dist-packages"} & set(imported.relative_to(REPO_ROOT).parts),
+                            f"a telperion copy inside the fleet repo is on sys.path: {imported}")
+        self.assertFalse((REPO_ROOT / "telperion").exists(), "telperion/ in the fleet tree would shadow the release")
 
-    def test_not_an_editable_or_local_install(self):
+    def test_installed_from_an_index(self):
+        """PEP 610: direct_url.json exists only for direct-URL installs (editable, local path, git,
+        https archive). A plain install from an index has none, so require it to be absent."""
         raw = md.distribution("telperion").read_text("direct_url.json")
-        if raw:  # absent for a plain install from an index
-            info = json.loads(raw)
-            self.assertFalse(info.get("dir_info", {}).get("editable"), "telperion is an editable install")
-            self.assertFalse(info.get("url", "").startswith("file:"), f"telperion installed from {info.get('url')}")
+        self.assertIsNone(raw, f"telperion was installed from a direct URL, not an index: {raw}")
 
     def test_declared_pin(self):
         deps = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())["project"]["dependencies"]
@@ -79,7 +81,7 @@ class TestPinnedRelease(unittest.TestCase):
         m = re.match(r"\s*telperion==(\S+)\s+(.*)$", reqs[0])
         self.assertIsNotNone(m, reqs[0])
         version, rest = m.groups()
-        self.assertTrue(version.startswith(PIN) and "*" not in version, f"lock must pin an exact {PIN}x, got {version}")
+        self.assertRegex(version, r"^0\.1\.\d+$", f"lock must pin an exact final {PIN}x release, got {version}")
         hashes = re.findall(r"--hash=sha256:([0-9a-f]{64})\b", rest)
         self.assertGreaterEqual(len(hashes), 1)
         self.assertEqual(md.version("telperion"), version, "installed telperion differs from the lockfile")

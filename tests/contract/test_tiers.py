@@ -307,7 +307,9 @@ class TestBoundary(unittest.TestCase):
 
     def test_no_adapter_import_statements(self):
         for mod in GATE_MODULES:
-            src = Path(importlib.util.find_spec(mod).origin).read_text()  # telperion.api is installed, not in-repo
+            # fleet.* from the repo tree (never an installed copy); telperion.api is installed, not in-repo
+            path = REPO / (mod.replace(".", "/") + ".py") if mod.startswith("fleet.") else Path(importlib.util.find_spec(mod).origin)
+            src = path.read_text()
             for node in ast.walk(ast.parse(src)):
                 names = []
                 if isinstance(node, ast.ImportFrom) and node.module:
