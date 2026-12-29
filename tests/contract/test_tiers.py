@@ -292,7 +292,7 @@ class TestCostByTier(unittest.TestCase):
 
 # ---------- boundary: gates, policy, merge never touch adapters ----------
 
-GATE_MODULES = ("fleet.gates", "fleet.deps", "fleet.bundles", "fleet.policy", "fleet.store", "fleet.sandbox",
+GATE_MODULES = ("fleet.gates", "fleet.gate_run", "fleet.junit", "fleet.mission", "fleet.deps", "fleet.bundles", "fleet.policy", "fleet.store", "fleet.sandbox",
                 "fleet.transitions", "fleet.secrets_scan", "fleet.analysis", "fleet.context", "fleet.tiers",
                 "fleet.status", "telperion.api")
 

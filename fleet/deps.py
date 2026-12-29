@@ -62,7 +62,7 @@ class DepsPlan:
 
 
 def _requirements(files: Mapping[str, bytes]) -> list[str]:
-    return sorted(p for p in files if re.fullmatch(r"requirements[\w.-]*\.txt", p))
+    return sorted(p for p in files if re.fullmatch(r"requirements[\w.-]*\.(?:txt|lock)", p))
 
 
 def detect(files: Mapping[str, bytes], *, allow_builds: bool = False, allow_unhashed: bool = False) -> list[DepsPlan]:
@@ -142,7 +142,7 @@ def _all_hashed(req: bytes) -> bool:
 
 CANDIDATES = ("package.json", "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", ".yarnrc.yml",
               "pyproject.toml", "uv.lock", "poetry.lock", "requirements.txt", "requirements-dev.txt",
-              "requirements-test.txt")
+              "requirements-test.txt", "requirements.lock", "requirements-dev.lock")
 
 
 def cache_key(plan: DepsPlan, files: Mapping[str, bytes], image: str) -> str:
