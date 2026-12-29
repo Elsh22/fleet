@@ -116,7 +116,8 @@ class TestTestpathsAreArguments(unittest.TestCase):
         """macOS: /var -> /private/var. A rootdir spelled through a symlink makes pytest ignore
         ini testpaths and write ../ ids. Explicit testpaths keep the decoy out, and the ../ ids
         make the run unjudgeable instead of quietly wrong."""
-        from fleet.baseline import judge, parse_pytest_report
+        from fleet.baseline import TestResults, judge
+        from fleet.junit import parse_junit
         from fleet.transitions import MissionEvent
         with tempfile.TemporaryDirectory() as d:
             real = Path(d).resolve() / "real"
@@ -128,13 +129,14 @@ class TestTestpathsAreArguments(unittest.TestCase):
             link = Path(d).resolve() / "link"
             link.symlink_to(real)
             p = pin(Path(d) / "state", PytestGate(testpaths=("tests",)))
-            argv = gate_pytest_argv(p)
+            xml = Path(d) / "junit.xml"
+            argv = gate_pytest_argv(p, junit_path=str(xml))
             argv[argv.index("-c") + 1] = str(p.path)
             argv[argv.index("--rootdir=/work")] = f"--rootdir={link / 'w'}"
             out = subprocess.run([sys.executable, *argv[1:]], cwd=work, env={**os.environ, **PYTEST_ENV},
                                  capture_output=True, text=True, timeout=120).stdout
             self.assertNotIn("test_d", out)
-            r = parse_pytest_report(out)
+            r = TestResults(*parse_junit(xml.read_bytes(), ["tests/test_a.py", "decoy/test_d.py"]))
             self.assertTrue(r.bad_ids, out)
             self.assertEqual(judge(r, None).event, MissionEvent.ENV_FAILURE)
 

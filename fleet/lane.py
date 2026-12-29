@@ -31,8 +31,11 @@ def _in_lane(sandbox, script: str, env: dict[str, str]) -> None:
 
 
 def run_lane(sandbox, adapter, req: Request, *, main_repo: Path, base: str, lane_id: str,
-             io_dir: Path, version: str, source_env: dict[str, str]) -> LaneRun:
-    """`sandbox` is a DockerSandbox (or a test double with up/wrap/kill_lane/down and container paths)."""
+             io_dir: Path, version: str, source_env: dict[str, str], tier: str | None = None,
+             quarantine_root: Path | None = None) -> LaneRun:
+    """With `quarantine_root`, the quarantine repo is kept there (`<lane_id>.git`) for the caller.
+
+    `sandbox` is a DockerSandbox (or a test double with up/wrap/kill_lane/down and container paths)."""
     paths = getattr(sandbox, "container_paths", {"IN": "/io", "OUT": "/io", "WORK": "/work"})
     # Known secrets are read before the lane runs (the lane may rewrite its copy of auth files).
     scanner = SecretScanner(sandbox.lane_secrets(source_env) if hasattr(sandbox, "lane_secrets") else {})
@@ -41,14 +44,15 @@ def run_lane(sandbox, adapter, req: Request, *, main_repo: Path, base: str, lane
     try:
         _in_lane(sandbox, LANE_PREPARE_SCRIPT, {"IN": paths["IN"], "WORK": paths["WORK"], "BASE": base})
         result = run(adapter, req, source_env=source_env, wrap=sandbox.wrap, on_timeout=sandbox.kill_lane,
-                     version=version, passthrough=getattr(sandbox, "auth_env", ()))
+                     version=version, passthrough=getattr(sandbox, "auth_env", ()), tier=tier)
         _in_lane(sandbox, LANE_EXPORT_SCRIPT, {"WORK": paths["WORK"], "OUT": paths["OUT"], "BASE": base,
                                                "LANE_ID": lane_id})
     finally:
         sandbox.down()
     text_hits = tuple(f"{h.label} in agent output" for h in scanner.scan(result.text.encode(), "agent output"))
     try:
-        changes = import_lane_bundle(io_dir / "lane.bundle", main_repo, base, lane_id, scanner=scanner)
+        changes = import_lane_bundle(io_dir / "lane.bundle", main_repo, base, lane_id, scanner=scanner,
+                                     quarantine_root=quarantine_root, keep_quarantine=quarantine_root is not None)
         return LaneRun(result, changes, None, text_hits)
     except BundleRejected as e:
         return LaneRun(result, None, str(e), text_hits)

@@ -43,20 +43,26 @@ class PytestGate:
     testpaths: tuple[str, ...] = ()
     plugins: tuple[str, ...] = ()       # loaded with -p (autoload is off); also listed in the ini
     markers: tuple[str, ...] = ()       # registered so --strict-markers can be used safely
+    pythonpath: tuple[str, ...] = ()    # repo folders put on sys.path, e.g. "src" for a src layout
+    quarantine: tuple[str, ...] = ()    # known-red or flaky test ids: failures reported, never judged
 
     def problems(self) -> list[str]:
         p = []
-        for t in self.testpaths:
+        for what, t in [("testpath", t) for t in self.testpaths] + [("pythonpath", t) for t in self.pythonpath]:
             parts = t.split("/")
             if not _PATH_RE.match(t) or ".." in parts or "" in parts or t.startswith("."):
-                p.append(f"[gates.pytest] testpath {t!r} must be a plain relative path inside the repo")
+                p.append(f"[gates.pytest] {what} {t!r} must be a plain relative path inside the repo")
         for name in self.plugins:
             if not _PLUGIN_RE.match(name):
                 p.append(f"[gates.pytest] plugin {name!r} must be a dotted module name")
         for m in self.markers:
             if not _MARKER_RE.match(m):
                 p.append(f"[gates.pytest] marker {m!r} must be 'name' or 'name: help' on one printable line")
-        for what, values in (("testpaths", self.testpaths), ("plugins", self.plugins), ("markers", self.markers)):
+        for q in self.quarantine:
+            if "::" not in q or not q.isprintable() or q.startswith(("/", ".")):
+                p.append(f"[gates.pytest] quarantine {q!r} must be a test id like tests/test_a.py::test_x")
+        for what, values in (("testpaths", self.testpaths), ("plugins", self.plugins), ("markers", self.markers),
+                             ("pythonpath", self.pythonpath), ("quarantine", self.quarantine)):
             if len(set(values)) != len(values):
                 p.append(f"[gates.pytest] {what} has duplicates")
         return p
@@ -70,6 +76,8 @@ def render_pytest_config(gate: PytestGate) -> str:
     lines = [_HEADER, "[pytest]\n", "addopts =\n"]
     if gate.testpaths:
         lines.append("testpaths =\n" + "".join(f"    {t}\n" for t in gate.testpaths))
+    if gate.pythonpath:      # absolute: pytest resolves these against the config file's folder
+        lines.append("pythonpath =\n" + "".join(f"    /work/{t}\n" for t in gate.pythonpath))
     if gate.markers:
         lines.append("markers =\n" + "".join(f"    {m}\n" for m in gate.markers))
     if gate.plugins:

@@ -4,13 +4,16 @@ build-backend = "hatchling.build"
 
 [project]
 name = "fleet"
-version = "0.4.16"
+version = "0.4.17"
 description = "Local-first control plane for AI coding agents: missions, sandboxed lanes, gates, human merges."
 requires-python = ">=3.11"
 license = "MIT"
 authors = [{ name = "Hussein Elshowaya" }]
 # Released Telperion only: never a path, git or editable dependency (tests/contract/test_telperion_pin.py).
 dependencies = ["telperion==0.1.*"]
+
+[project.scripts]
+fleet = "fleet.__main__:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["fleet", "truths"]

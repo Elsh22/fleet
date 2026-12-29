@@ -23,6 +23,7 @@ from typing import Any, Iterable
 from fleet.runner_config import PytestGate
 
 CONFIG_VERSION = 1
+DEFAULT_IMAGE = "fleet-lane:1"
 
 
 class Level(IntEnum):
@@ -60,7 +61,7 @@ DEFAULT_PROTECTED = HARD_FLOOR + (
 DEFAULT_L1_CAP = (
     "**/conftest.py", "**/pyproject.toml", "**/package.json", "**/Makefile", "**/justfile",
     "**/Cargo.toml", "**/Cargo.lock", "**/package-lock.json", "**/pnpm-lock.yaml", "**/yarn.lock",
-    "**/poetry.lock", "**/uv.lock", "**/requirements*.txt",
+    "**/poetry.lock", "**/uv.lock", "**/requirements*.txt", "**/requirements*.lock",
     # Standing instructions to the next agent: legitimate to edit, but a human reads the change.
     "**/CLAUDE.md", "**/AGENTS.md", "**/GEMINI.md",
 )
@@ -140,6 +141,7 @@ class FleetConfig:
     assets: tuple[Asset, ...]
     routing: Routing = field(default_factory=Routing)
     pytest_gate: PytestGate = field(default_factory=PytestGate)
+    gate_image: str = DEFAULT_IMAGE     # [gates] image: runs test gates and dependency installs
     policy_hash: str = field(default="", compare=False)
 
     def enabled_vendors(self) -> set[str]:
@@ -158,8 +160,8 @@ class FleetConfig:
 
 _ALLOWED = {
     "": {"fleet", "repo", "policy", "assets", "routing", "gates"},
-    "gates": {"pytest"},
-    "gates.pytest": {"testpaths", "plugins", "markers"},
+    "gates": {"pytest", "image"},
+    "gates.pytest": {"testpaths", "plugins", "markers", "pythonpath", "quarantine"},
     "routing": {"scout", "review_tier"},
     "assets.*.models": set(TIERS),
     "fleet": {"version"},
@@ -172,6 +174,7 @@ _ALLOWED = {
 }
 _HOST_RE = re.compile(r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*(:\d{1,5})?$")
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
+_IMAGE_RE = re.compile(r"^[a-z0-9][A-Za-z0-9._:/@-]{0,254}$")
 _MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,99}$")
 
 
@@ -307,18 +310,21 @@ def parse_config(data: dict[str, Any]) -> FleetConfig:
         if isinstance(scout, bool) and review_tier in TIERS:
             routing = Routing(scout, review_tier)
 
-    pytest_gate = PytestGate()
+    pytest_gate, gate_image = PytestGate(), DEFAULT_IMAGE
     g = data.get("gates", {})
     if not isinstance(g, dict):
         p.append("[gates] must be a table")
     else:
         _check_keys(p, "gates", g, "gates")
+        gate_image = g.get("image", DEFAULT_IMAGE)
+        if not isinstance(gate_image, str) or not _IMAGE_RE.match(gate_image):
+            p.append("[gates] image must be a docker image reference")
         gp = g.get("pytest", {})
         if not isinstance(gp, dict):
             p.append("[gates.pytest] must be a table")
         else:
             _check_keys(p, "gates.pytest", gp, "gates.pytest")
-            cand = PytestGate(*(_str_list(p, f"[gates.pytest] {k}", gp.get(k, [])) for k in ("testpaths", "plugins", "markers")))
+            cand = PytestGate(*(_str_list(p, f"[gates.pytest] {k}", gp.get(k, [])) for k in ("testpaths", "plugins", "markers", "pythonpath", "quarantine")))
             bad = cand.problems()
             p.extend(bad)
             if not bad:
@@ -327,7 +333,7 @@ def parse_config(data: dict[str, Any]) -> FleetConfig:
     if p:
         raise PolicyConfigError(p)
     cfg = FleetConfig(target_ref, autonomy, protected, l1_cap, two_person, tuple(risks), budgets, tuple(assets),
-                      routing, pytest_gate)
+                      routing, pytest_gate, gate_image)
     return _with_hash(cfg)
 
 
@@ -359,6 +365,11 @@ def _canonical(cfg: FleetConfig) -> dict[str, Any]:
     if cfg.pytest_gate != PytestGate():
         out["gates.pytest"] = {"testpaths": list(cfg.pytest_gate.testpaths), "plugins": list(cfg.pytest_gate.plugins),
                                "markers": list(cfg.pytest_gate.markers)}
+        for k in ("pythonpath", "quarantine"):
+            if getattr(cfg.pytest_gate, k):
+                out["gates.pytest"][k] = list(getattr(cfg.pytest_gate, k))
+    if cfg.gate_image != DEFAULT_IMAGE:
+        out["gates.image"] = cfg.gate_image
     if cfg.routing != Routing():
         out["routing"] = {"scout": cfg.routing.scout, "review_tier": cfg.routing.review_tier}
     return out

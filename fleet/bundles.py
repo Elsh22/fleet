@@ -168,6 +168,47 @@ def import_lane_bundle(bundle: Path, main_repo: Path, base: str, lane_id: str,
             shutil.rmtree(root if quarantine_root is None else q, ignore_errors=True)
 
 
+def keep_lane(quarantine: Path, main_repo: Path, lane_id: str) -> str:
+    """Copy a lane that already passed import into the main repo's own object store, under
+    refs/fleet/lanes/<id> (never a branch). Returns the ref."""
+    ref = f"refs/fleet/lanes/{lane_id}"
+    _git(_main_git_dir(main_repo), "fetch", "-q", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules",
+         str(quarantine.resolve()), f"{ref}:{ref}")
+    return ref
+
+
+def checkout_tree(main_repo: Path, commit: str, dest: Path) -> Path:
+    """The files of `commit`, without .git. Not `git archive`: a lane's .gitattributes `export-ignore`
+    would hide files from the gate. No hooks run and no filter config is loaded."""
+    dest.mkdir(parents=True)
+    git_dir = _main_git_dir(main_repo)
+    env = {**host_git_env(), "GIT_INDEX_FILE": str(dest.parent / f".{dest.name}.index")}
+    base = ["git", f"--git-dir={git_dir}", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
+            "-c", "core.autocrlf=false", "-c", "core.sparseCheckout=false", f"--work-tree={dest}"]
+    for args in (["read-tree", commit], ["checkout-index", "-a", "-f"]):
+        p = subprocess.run([*base, *args], capture_output=True, env=env, timeout=300, cwd=dest)
+        if p.returncode:
+            raise BundleRejected(f"git {args[0]} failed: {p.stderr.decode(errors='replace').strip()[:300]}")
+    os.unlink(env["GIT_INDEX_FILE"])
+    return dest
+
+
+def list_files(main_repo: Path, commit: str) -> list[str]:
+    out = _git(_main_git_dir(main_repo), "ls-tree", "-r", "-z", "--name-only", commit)
+    return [p.decode("utf-8", "replace") for p in out.split(b"\0") if p]
+
+
+def read_files(main_repo: Path, commit: str, paths: tuple[str, ...]) -> dict[str, bytes]:
+    """The regular files among `paths` at `commit`."""
+    git_dir = _main_git_dir(main_repo)
+    out = {}
+    for row in _git(git_dir, "ls-tree", "-z", commit, "--", *paths).split(b"\0"):
+        if row.startswith(b"100"):
+            meta, path = row.split(b"\t", 1)
+            out[path.decode()] = _git(git_dir, "cat-file", "blob", meta.split()[2].decode())
+    return out
+
+
 def _changes(q: Path, lane_id: str, base: str, head: str, scanner: SecretScanner,
              read_paths: tuple[str, ...]) -> LaneChanges:
     raw = _git(q, "diff-tree", "-r", "-z", "--no-renames", "--raw", base, head)

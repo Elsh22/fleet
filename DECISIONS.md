@@ -2,6 +2,36 @@
 
 The spec is frozen; every change gets an entry here.
 
+## 2026-12-29, v0.4.17
+- **`fleet run mission.toml` joins the parts.** Preflight, build in a lane, import and policy, gate, then a local branch `fleet/<id>`. One retry, on the strong tier, with the reason for the rejection in the prompt.
+  - No model runs until the preflight passes: Docker, image, login, a usable baseline, and acceptance tests that are red on the target.
+  - It never merges. With no reviewer yet (step 9), a green gate sends `review_inconclusive`, so every mission ends in `awaiting_human` at any autonomy level.
+  - A mission's scope is enforced: a change outside it is a failed attempt.
+  - The PR body holds fleet's own facts, never the agent's prose.
+  - The branch is one new commit holding the lane's final tree (`squash`). The import scans that tree but only the messages of commits in between, so a secret committed and then deleted in a lane would have been pushed with the history.
+- **Changed non-goal: `--pr` may push, under rules the code enforces before git runs (`push_refusal`).** GitHub's ruleset is the backup, not the check.
+  - Only a `fleet/<id>` branch, as one explicit refspec, never forced. `--no-follow-tags` and `--recurse-submodules=no` switch off user config that would push more.
+  - Only from `awaiting_human`, and only the exact commit the ledger says the gate passed. A branch or head that moved since is refused.
+  - Always a draft. The target is never pushed or moved.
+  - Without the flag nothing leaves the machine.
+- **The retry prompt is filtered (`safe_feedback`),** because it carries output from running lane code. Any secret (the asset's logins in every encoding the bundle scan knows, plus known token formats) withholds the whole output. Lines quoting a protected file are withheld. The rest is cut to the last 4000 characters. Limit: it matches text, so output that re-encodes a protected line gets past it.
+- **Gate runner (`fleet/gate_run.py`), the rest of step 6.**
+  - Acceptance tests run in their own process, from a read-only mount outside `/work`, with `--noconftest`. The ids they must report are read from their source beforehand, so a missing one is a failure.
+  - New failures are rerun once, alone. Ones that pass are reported as flaky and don't fail the gate. More than 20 is treated as a break. Acceptance tests get no rerun.
+  - `[gates.pytest] quarantine`: failures are reported, never judged. The tests must still run.
+  - One time budget (`gate_minutes`) covers acceptance, repo tests and the rerun.
+- **Fixed: a run that never happened counted as a baseline.** `No module named pytest` exits 1, the same code as "a test failed", with zero results. Baseline and lane would both look clean. Exit 1 with no reported failure is now unusable (`run_problem`).
+- **Results come from JUnit XML, never stdout (`fleet/junit.py`). The stdout parser is gone.**
+  - It cut ids at the first space, so `t[a b]` and `t[a c]` were one test and an old red could hide a new one. It also read lines that tests printed, like `ERROR something`, as results.
+  - The report goes to an empty writable mount outside `/work`, so a lane can't plant one in its tree. It's still written by the process that ran lane code, so it's parsed as untrusted: size cap, no DTDs, regular files only.
+  - JUnit has no test id, so the file is found by matching the classname to the commit's files. A name that fits no file, or two, makes the run unjudgeable.
+  - No report means the run didn't happen, whatever the exit code (`os._exit(0)`).
+  - The baseline cache format is now 2, so old entries are misses.
+- `[gates.pytest] pythonpath` puts repo folders on `sys.path` for src layouts. The repo's own `pythonpath` is never read.
+- `requirements*.lock` counts as a requirements file for installs, and is on the L1-cap list. This changes every policy hash.
+- Lanes set `safe.directory=/work` for git, because on a Linux host the mounted tree belongs to another uid.
+- **Limits.** pytest only. No scout pass, no Needs, no `fleet approve`: after you merge the PR the mission stays `awaiting_human`, so `fleet status` counts it as unmerged until the merger (step 7). Gate facts aren't recorded in Telperion yet, since they'd be about commits that may never merge.
+
 ## 2026-12-21, v0.4.16
 - **Found on the first macOS run: a rootdir spelled through a symlink breaks pytest quietly.** On macOS, `/var` is a symlink to `/private/var`, so the temp dirs the real-pytest tests used gave `--rootdir=/var/...` while the working directory resolved to `/private/var/...`. pytest then (a) ignored the ini `testpaths`, which it only uses when run from the rootdir, and collected everything, including the decoy, and (b) wrote node ids like `../../../../var/.../tests/test_a.py::test_a`. All three real-pytest tests failed there and passed on Linux CI. In the gate container `/work` is a real path, so production wasn't affected, but nothing would have caught it if it were.
   - `gate_pytest_argv` passes the pinned testpaths as arguments when no tests are named, so collection never depends on pytest's rootdir check.

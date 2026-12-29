@@ -13,6 +13,12 @@ host goes into `fleet.toml` only after it shows up in a signed-in run that did r
 Codex's two hosts look like analytics and a version check. Neither belongs on a lane allowlist
 unless a signed-in run proves the CLI needs it.
 
+## Measured signed in (macOS, claude, first of two runs)
+14 hosts. Only `api.anthropic.com` belongs on the allowlist. The other 13 look like your own setup, not the
+CLI: MCP servers (Atlassian, Datadog, GitHub Copilot, GitKraken, Linear, Notion, PagerDuty, Slack,
+`mcp-proxy.anthropic.com`), telemetry, and `registry.npmjs.org`. Lanes load none of your settings or MCP
+servers. Not yet confirmed by a signed-in run inside a lane.
+
 ## Run on your Mac (signed in), in a scratch git repo with a small Python file
 Each command makes the CLI read a file and run one shell command, because some hosts only
 show up on tool use.

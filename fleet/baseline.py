@@ -14,9 +14,9 @@ miss, never trusted. One runner per key (O_EXCL lock, reclaimed when stale), lik
 If no baseline can be had (the target's run errored, or another runner never finished), the
 caller gets None, and `judge` returns `env_failure`: a human looks, and attempts are untouched.
 
-Limit: test results are parsed from pytest's `-rA` output, which the code under test can print
-to. On the baseline that code is the target (already merged); on a lane it can fake passes only
-of its own tests, which the acceptance and count checks bound (SPEC 4).
+Limit: results come from the JUnit XML pytest writes (fleet/junit.py), and the code under test runs in
+that same process, so it could write its own. On the baseline that code is the target (already
+merged); on a lane the acceptance, id and count checks bound what a fake report can buy (SPEC 4).
 
 No model is ever called from here, and nothing here imports fleet.adapters.
 """
@@ -36,9 +36,8 @@ from typing import Callable, Iterable, Mapping
 from fleet.gates import GateVerdict, failure_disposition
 from fleet.transitions import MissionEvent
 
-FORMAT = 1
-_OUTCOME_RE = re.compile(r"^(PASSED|FAILED|ERROR|XFAIL|XPASS) (\S+)")
-_COUNT_RE = re.compile(r"(\d+) (passed|failed|errors?|skipped|xfailed|xpassed)\b")
+FORMAT = 2                               # 2: ids and outcomes from JUnit XML, so v1 entries are misses
+TIMED_OUT, NO_REPORT = 124, 254          # fleet's own codes for a run pytest didn't finish or didn't report
 _OK_EXITS = {0, 1, 5}                     # 0 all passed, 1 some failed, 5 nothing collected
 
 
@@ -63,24 +62,30 @@ class TestResults:
         return tuple(sorted(t for t in self.outcomes if t.startswith(("/", "../")) or "/../" in t))
 
 
-def parse_pytest_report(output: str) -> TestResults:
-    """Per-test outcomes from `-rA` summary lines, the count from the final summary line.
-    A collection error (`ERROR tests/x.py - ImportError`) is a failure keyed by its path."""
-    outcomes: dict[str, str] = {}
-    for line in output.splitlines():
-        m = _OUTCOME_RE.match(line)
-        if m:
-            word, node = m.groups()
-            outcomes[node] = word.lower()
-    counts: dict[str, int] = {}
-    for line in reversed(output.splitlines()):
-        found = _COUNT_RE.findall(line)
-        if found:
-            for n, word in found:
-                counts[word.rstrip("s") if word.startswith("error") else word] = int(n)
-            break
-    collected = sum(counts.get(k, 0) for k in ("passed", "failed", "error", "skipped", "xfailed", "xpassed"))
-    return TestResults(outcomes, max(collected, len(outcomes)))
+def run_problem(exit_code: int, results: TestResults) -> str | None:
+    """Why a pytest run can't be believed, or None. Exit 2-4 (interrupted, internal error, usage
+    error) means it didn't really run. Exit 1 means "a test failed", so exit 1 with no failure
+    reported is something else dying, such as `No module named pytest` (v0.4.17)."""
+    if exit_code == TIMED_OUT:
+        return "timed out"
+    if exit_code == NO_REPORT:
+        return "ended without writing a test report"
+    if exit_code not in _OK_EXITS:
+        return f"pytest exited {exit_code}"
+    if exit_code == 1 and not results.failures:
+        return "exited 1 without reporting a failed test"
+    if exit_code != 1 and results.failures:
+        return f"exited {exit_code} but reported failures"
+    if results.bad_ids:
+        return f"test ids aren't repo-relative (e.g. {results.bad_ids[0]})"
+    return None
+
+
+def forgive(results: TestResults, ids: Iterable[str], outcome: str) -> TestResults:
+    """The same run with these failures re-labelled (`flaky` or `quarantined`): still reported, so
+    they aren't missing, but no longer failures. Only failing ids change."""
+    ids = set(ids) & results.failures
+    return TestResults({t: outcome if t in ids else o for t, o in results.outcomes.items()}, results.collected)
 
 
 @dataclass(frozen=True)
@@ -116,12 +121,11 @@ class Baseline:
 
     @property
     def usable(self) -> bool:
-        """pytest exit 2-4 (interrupted, internal error, usage error) means it didn't really run."""
-        return self.exit_code in _OK_EXITS and not self.results.bad_ids
+        return not run_problem(self.exit_code, self.results)
 
     @classmethod
-    def from_run(cls, key: BaselineKey, exit_code: int, output: str) -> "Baseline":
-        return cls(key, exit_code, parse_pytest_report(output),
+    def from_run(cls, key: BaselineKey, exit_code: int, results: TestResults) -> "Baseline":
+        return cls(key, exit_code, results,
                    datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
 
     def body(self) -> dict:
@@ -228,8 +232,8 @@ class BaselineCache:
         if lock:
             lock.unlink(missing_ok=True)
 
-    def get_or_run(self, k: BaselineKey, run: Callable[[], tuple[int, str]], *, wait_s: float = 1800.0) -> Baseline | None:
-        """The cached baseline, or run it once (`run` returns pytest's exit code and output).
+    def get_or_run(self, k: BaselineKey, run: Callable[[], tuple[int, TestResults]], *, wait_s: float = 1800.0) -> Baseline | None:
+        """The cached baseline, or run it once (`run` returns pytest's exit code and results).
         Returns None when another runner holds the key past `wait_s`. An unusable run (exit 2-4)
         is cached too, so a broken target isn't re-run by every lane; `judge` makes it env_failure."""
         hit = self.get(k)
@@ -247,8 +251,8 @@ class BaselineCache:
             hit = self.get(k)
             if hit:
                 return hit
-            code, output = run()
-            return self.put(Baseline.from_run(k, code, output))
+            code, results = run()
+            return self.put(Baseline.from_run(k, code, results))
         finally:
             self._release(k)
 
@@ -270,7 +274,7 @@ def judge(lane: TestResults, baseline: Baseline | None, *, acceptance: Iterable[
     if acc_failed:
         return failure_disposition(lane.failures, None, acceptance_failures=acc_failed)
     if baseline is None or not baseline.usable:
-        why = "no baseline" if baseline is None else f"baseline run exited {baseline.exit_code}"
+        why = "no baseline" if baseline is None else f"the baseline run is unusable: {run_problem(baseline.exit_code, baseline.results)}"
         return GateVerdict(MissionEvent.ENV_FAILURE, tuple(sorted(lane.failures)),
                            f"{why}; the lane can't be judged without the target's results")
     if lane.bad_ids:
@@ -286,7 +290,7 @@ def judge(lane: TestResults, baseline: Baseline | None, *, acceptance: Iterable[
                            f"minus {allowed_deletions} allowed deletion(s)")
     # The count alone can be met by deleting a real test and adding a trivial one, and a lane can
     # skip a test it broke. So every test the baseline reported must still be reported by the lane
-    # (skipped tests have no id in -rA output, so a newly skipped test shows up here as missing).
+    # (skipped tests are left out of the outcomes, so a newly skipped test shows up here as missing).
     missing = tuple(sorted(set(baseline.results.outcomes) - set(lane.outcomes)))
     if len(missing) > allowed_deletions:
         return GateVerdict(MissionEvent.GATE_FAILED, missing,

@@ -24,10 +24,14 @@ review_minutes = 10
 
 # Test gates run with a pytest config fleet generates from this table, never the repo's own
 # pytest.ini/pyproject/setup.cfg/tox.ini. Changing it changes the policy hash and the pinned config.
+# [gates]
+# image = "fleet-lane:1"   # runs lanes, test gates and dependency installs
 # [gates.pytest]
 # testpaths = ["tests"]
 # plugins = []            # loaded with -p (plugin autoload is off)
 # markers = ["slow: long-running tests"]
+# pythonpath = ["src"]     # repo folders to import from, for a src layout
+# quarantine = ["tests/test_net.py::test_slow_link"]   # failures reported, never judged; the test must still run
 
 # Egress hosts: settle each with `python3 -m fleet.egress probe -- <signed-in CLI command>`.
 # Measured 2026-12-20, signed out: claude 2.1.353 -> api.anthropic.com;
@@ -39,7 +43,7 @@ kind = "cli"
 egress_hosts = ["api.anthropic.com"]
 
 # Model tiers (SPEC 5.3): cheap model scouts, mid model builds, strong model plans and retries.
-# Leave tiers out and they borrow the nearest one; leave the table out for the CLI default.
+# `fleet run` needs at least build. Leave tiers out and they borrow the nearest one; leave the table out for the CLI default.
 # [assets.claude.models]
 # scout = "haiku"
 # build = "sonnet"

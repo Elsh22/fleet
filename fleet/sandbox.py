@@ -206,6 +206,8 @@ def lane_argv(spec: LaneSpec, inner: list[str], *, interactive_stdin: bool = Tru
             "-e", f"HTTPS_PROXY={spec.proxy_url}", "-e", f"HTTP_PROXY={spec.proxy_url}",
             "-e", f"https_proxy={spec.proxy_url}", "-e", f"http_proxy={spec.proxy_url}",
             "-e", "NODE_USE_ENV_PROXY=1",
+            # /work belongs to the host user on a Linux host, and git refuses a tree owned by someone else.
+            "-e", "GIT_CONFIG_COUNT=1", "-e", "GIT_CONFIG_KEY_0=safe.directory", "-e", "GIT_CONFIG_VALUE_0=/work",
             "-v", f"{spec.work_dir}:/work:{'ro' if ro else 'rw'}"]
     if not ro:
         argv += ["-v", f"{spec.io_dir}:/io:rw"]
@@ -228,11 +230,12 @@ def lane_argv(spec: LaneSpec, inner: list[str], *, interactive_stdin: bool = Tru
 
 
 def gate_argv(image: str, work_dir: Path, command: list[str], *, name: str, limits: Limits = Limits(),
-              ro_files: Iterable[tuple[str, str]] = ()) -> list[str]:
+              ro_files: Iterable[tuple[str, str]] = (), extra: Iterable[str] = ()) -> list[str]:
     """Test gates: no network at all, throwaway copy of the lane head, non-root.
 
     `ro_files` are fleet-owned files bind-mounted read-only, such as the pinned runner config
-    (`PinnedRunnerConfig.mount()`). They must land outside /work, where lane code could shadow them."""
+    (`PinnedRunnerConfig.mount()`). They must land outside /work, where lane code could shadow them.
+    `extra` is docker flags fleet built itself (`deps.gate_mount_args`, `-e` for the runner's env)."""
     mounts = []
     for host, container in ro_files:
         c = str(PurePosixPath(container))
@@ -243,7 +246,7 @@ def gate_argv(image: str, work_dir: Path, command: list[str], *, name: str, limi
             *_hardening(limits), "--user", f"{LANE_UID}:{LANE_UID}",
             "--tmpfs", f"/home/fleet:rw,nosuid,nodev,size=256m,uid={LANE_UID},gid={LANE_UID}",
             "-e", "HOME=/home/fleet", "-e", "CI=1", "-w", "/work", "-v", f"{work_dir}:/work:rw", *mounts,
-            image, *command]
+            *extra, image, *command]
 
 
 def teardown_argv(spec: LaneSpec) -> list[list[str]]:

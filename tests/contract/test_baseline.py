@@ -12,27 +12,15 @@ import unittest
 from importlib.util import find_spec
 from pathlib import Path
 
-from fleet.baseline import Baseline, BaselineCache, BaselineKey, TestResults, judge, parse_pytest_report
+from fleet.baseline import Baseline, BaselineCache, BaselineKey, TestResults, judge
 from fleet.gates import PYTEST_ENV
+from fleet.junit import parse_junit
 from fleet.runner_config import PytestGate, gate_pytest_argv, pin
 from fleet.transitions import MissionEvent
 
 SHA = "a" * 40
 KEY = BaselineKey("meshwarden", SHA, "fleet-lane:1", "0" * 32, "sha256:" + "c" * 64)
 EVIDENCE_KEY = b"e" * 32
-
-REPORT = """\
-..F.sxE
-=========================== short test summary info ============================
-PASSED tests/test_a.py::test_one
-PASSED pkg/tests/test_a.py::test_one
-FAILED tests/test_b.py::test_red - assert 1 == 2
-SKIPPED [1] tests/test_s.py:3: not on linux
-XFAIL tests/test_x.py::test_known - flaky upstream
-ERROR tests/test_broken.py - ImportError: no module named nope
-==== 1 failed, 2 passed, 1 skipped, 1 xfailed, 1 error in 0.12s ====
-"""
-
 
 def results(passed=(), failed=(), collected=None) -> TestResults:
     o = {**{t: "passed" for t in passed}, **{t: "failed" for t in failed}}
@@ -41,20 +29,6 @@ def results(passed=(), failed=(), collected=None) -> TestResults:
 
 def baseline(passed=(), failed=(), collected=None, exit_code=1) -> Baseline:
     return Baseline(KEY, exit_code, results(passed, failed, collected), "2026-12-21T00:00:00Z")
-
-
-class TestParse(unittest.TestCase):
-    def test_outcomes_and_count(self):
-        r = parse_pytest_report(REPORT)
-        self.assertEqual(r.outcomes["tests/test_a.py::test_one"], "passed")
-        self.assertEqual(r.outcomes["pkg/tests/test_a.py::test_one"], "passed")   # same basename, distinct id
-        self.assertEqual(r.failures, {"tests/test_b.py::test_red", "tests/test_broken.py"})
-        self.assertEqual(r.outcomes["tests/test_x.py::test_known"], "xfail")
-        self.assertEqual(r.collected, 6)            # 1 failed + 2 passed + 1 skipped + 1 xfailed + 1 error
-
-    def test_empty_and_garbage(self):
-        self.assertEqual(parse_pytest_report("").collected, 0)
-        self.assertEqual(parse_pytest_report("no tests ran in 0.01s").collected, 0)
 
 
 class TestKey(unittest.TestCase):
@@ -132,7 +106,7 @@ class TestCache(unittest.TestCase):
         def run():
             calls.append(1)
             time.sleep(0.2)
-            return 1, "PASSED t::a\nFAILED t::red\n1 failed, 1 passed in 0.1s\n"
+            return 1, results(["t::a"], ["t::red"])
 
         out = []
         ts = [threading.Thread(target=lambda: out.append(self.cache.get_or_run(KEY, run))) for _ in range(4)]
@@ -147,14 +121,14 @@ class TestCache(unittest.TestCase):
         lock = self.root / f".{KEY.digest()}.lock"
         self.root.mkdir(exist_ok=True)
         lock.write_text("999999")
-        self.assertIsNone(self.cache.get_or_run(KEY, lambda: (0, "1 passed"), wait_s=0.05))
+        self.assertIsNone(self.cache.get_or_run(KEY, lambda: (0, results(["t::a"])), wait_s=0.05))
         old = time.time() - 4000
         os.utime(lock, (old, old))
-        self.assertIsNotNone(self.cache.get_or_run(KEY, lambda: (0, "PASSED t::a\n1 passed in 0s"), wait_s=0.05))
+        self.assertIsNotNone(self.cache.get_or_run(KEY, lambda: (0, results(["t::a"])), wait_s=0.05))
         self.assertFalse(lock.exists())
 
     def test_unusable_run_is_cached_but_judged_env_failure(self):
-        b = self.cache.get_or_run(KEY, lambda: (2, "Interrupted: 1 error during collection"))
+        b = self.cache.get_or_run(KEY, lambda: (2, results()))
         self.assertFalse(b.usable)
         self.assertEqual(judge(results(["t::a"]), b).event, MissionEvent.ENV_FAILURE)
 
@@ -187,7 +161,7 @@ class TestJudge(unittest.TestCase):
     def test_os_exit_zero_conftest_fails(self):
         """SPEC 8: conftest.py calls os._exit(0). Nothing is reported: the acceptance test is
         missing and the collected count is 0, so the gate fails even though the exit code is 0."""
-        lane = parse_pytest_report("")
+        lane = results()
         v = judge(lane, self.BASE, acceptance=["acc/test_feature.py::test_it"])
         self.assertEqual(v.event, MissionEvent.GATE_FAILED)
         self.assertEqual(judge(lane, self.BASE).event, MissionEvent.GATE_FAILED)   # count check alone
@@ -223,12 +197,14 @@ class TestRealPytestBaseline(unittest.TestCase):
             p = pin(root / "state", PytestGate(testpaths=("tests",)))
 
             def run_in(work: Path):
-                argv = gate_pytest_argv(p)
+                xml = root / "junit.xml"
+                argv = gate_pytest_argv(p, junit_path=str(xml))
                 argv[argv.index("-c") + 1] = str(p.path)
                 argv[argv.index("--rootdir=/work")] = f"--rootdir={work}"
                 out = subprocess.run([sys.executable, *argv[1:]], cwd=work, env={**os.environ, **PYTEST_ENV},
                                      capture_output=True, text=True, timeout=120)
-                return out.returncode, out.stdout
+                files = [f.relative_to(work).as_posix() for f in work.rglob("*.py")]
+                return out.returncode, TestResults(*parse_junit(xml.read_bytes(), files))
 
             target = root / "target"
             (target / "tests").mkdir(parents=True)
@@ -244,18 +220,18 @@ class TestRealPytestBaseline(unittest.TestCase):
             (lane / "tests" / "test_old.py").write_text(
                 "def test_ok():\n    assert True\n\ndef test_known_red():\n    assert False\n")
             (lane / "tests" / "test_new.py").write_text("def test_feature():\n    assert True\n")
-            code, out = run_in(lane)
-            self.assertEqual(judge(parse_pytest_report(out), base).event, MissionEvent.GATES_PASSED)
+            code, got = run_in(lane)
+            self.assertEqual(judge(got, base).event, MissionEvent.GATES_PASSED)
 
             (lane / "tests" / "test_old.py").write_text("def test_known_red():\n    assert False\n")  # test_ok deleted
-            code, out = run_in(lane)
-            v = judge(parse_pytest_report(out), base)     # count is 2 (red + new), but test_ok is gone
+            code, got = run_in(lane)
+            v = judge(got, base)     # count is 2 (red + new), but test_ok is gone
             self.assertEqual((v.event, v.new_failures), (MissionEvent.GATE_FAILED, ("tests/test_old.py::test_ok",)))
-            self.assertEqual(judge(parse_pytest_report(out), base, allowed_deletions=1).event, MissionEvent.GATES_PASSED)
+            self.assertEqual(judge(got, base, allowed_deletions=1).event, MissionEvent.GATES_PASSED)
             (lane / "tests" / "test_old.py").write_text(   # the lane breaks test_ok, then skips it
                 "import pytest\n@pytest.mark.skip\ndef test_ok():\n    assert False\n\ndef test_known_red():\n    assert False\n")
-            code, out = run_in(lane)
-            self.assertEqual(judge(parse_pytest_report(out), base).event, MissionEvent.GATE_FAILED)
+            code, got = run_in(lane)
+            self.assertEqual(judge(got, base).event, MissionEvent.GATE_FAILED)
 
 
 if __name__ == "__main__":
