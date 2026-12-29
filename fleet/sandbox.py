@@ -23,18 +23,63 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Iterable, Mapping
+from typing import Callable, Iterable, Mapping
 
 from fleet.roles import Role
 
 EGRESS_SCRIPT = Path(__file__).with_name("egress.py")
 UNROUTABLE_DNS = "192.0.2.1"  # RFC 5737 TEST-NET-1
-LANE_UID = 10001
+# Containers run as the person running fleet, so they own the folders mounted from the host. Docker Desktop
+# hides ownership; Colima and Linux don't, and any other uid can't write or chmod there (v0.4.18).
+# Never root: a root host falls back to an unprivileged uid, and open_to_container opens the trees to it.
+LANE_UID, LANE_GID = (os.getuid(), os.getgid()) if os.getuid() else (10001, 10001)
 PROXY_PORT = 3128
 FORBIDDEN_SOURCES = ("/var/run/docker.sock", "/run/docker.sock", "/.ssh", "/.aws", "/.gnupg", "/.config/gcloud",
                      "/.kube", "/.netrc", "/.git-credentials")
+
+
+def mount_root() -> Path:
+    """The one private folder every Docker mount comes from. It's in the home folder because that's the only
+    place Docker Desktop, Colima and Linux all share by default. A path outside what the VM shares isn't an
+    error: Docker mounts an empty folder instead, and gates then run on nothing (v0.4.18)."""
+    d = Path.home().resolve() / ".cache" / "fleet"
+    d.mkdir(mode=0o700, parents=True, exist_ok=True)
+    st = d.lstat()
+    if d.is_symlink() or st.st_uid != os.getuid() or st.st_mode & 0o077:
+        raise RuntimeError(f"{d} must be a private folder of yours (chmod 700)")
+    return d
+
+
+def _fleet_file(name: str, data: bytes) -> Path:
+    """A read-only fleet file under mount_root, replaced atomically when its content changes."""
+    p = mount_root() / name
+    if p.is_symlink() or not p.is_file() or p.read_bytes() != data:
+        tmp = p.with_name(f".{name}.{os.getpid()}.tmp")
+        tmp.write_bytes(data)
+        tmp.chmod(0o444)
+        os.replace(tmp, p)
+    return p
+
+
+def identity_args() -> list[str]:
+    """The uid, and a passwd entry for it: Node's os.userInfo() and getpass fail for a uid with no name."""
+    passwd = f"root:x:0:0:root:/root:/bin/sh\nfleet:x:{LANE_UID}:{LANE_GID}::/home/fleet:/bin/sh\n"
+    return ["--user", f"{LANE_UID}:{LANE_GID}", "-v", f"{_fleet_file('passwd', passwd.encode())}:/etc/passwd:ro"]
+
+
+def open_to_container(root: Path) -> None:
+    """Only for a root host, where containers run as a uid that doesn't own the tree. Its parent stays private."""
+    if LANE_UID == os.getuid():
+        return
+    for dirpath, _, filenames in os.walk(root):
+        os.chmod(dirpath, 0o777)
+        for n in filenames:
+            p = Path(dirpath) / n
+            if not p.is_symlink():
+                os.chmod(p, p.stat().st_mode | 0o666)
 
 
 class NoSandbox(Exception):
@@ -182,8 +227,8 @@ def proxy_argv(spec: LaneSpec) -> list[list[str]]:
     allow = ",".join(sorted(spec.egress_hosts)) or "fleet.invalid"  # empty list: allow nothing
     run = ["docker", "run", "-d", "--rm", "--name", spec.proxy_name, "--label", "fleet=1",
            "--network", "bridge", *_hardening(Limits(cpus="0.5", memory="128m", pids=64, tmp_size="16m")),
-           "--user", f"{LANE_UID}:{LANE_UID}",
-           "-v", f"{EGRESS_SCRIPT}:/fleet/egress.py:ro",
+           *identity_args(),
+           "-v", f"{_fleet_file('egress.py', EGRESS_SCRIPT.read_bytes())}:/fleet/egress.py:ro",
            spec.proxy_image, "python3", "/fleet/egress.py", "serve", "--host", "0.0.0.0",
            "--port", str(PROXY_PORT), "--allow", allow]
     connect = ["docker", "network", "connect", spec.network, spec.proxy_name]
@@ -196,8 +241,8 @@ def lane_argv(spec: LaneSpec, inner: list[str], *, interactive_stdin: bool = Tru
     ro = spec.role is Role.REVIEW
     argv = ["docker", "run", "--rm", "--name", spec.lane_name, "--label", "fleet=1",
             "--network", spec.network, *_hardening(spec.limits),
-            "--tmpfs", f"{home}:rw,nosuid,nodev,size={spec.limits.home_size},uid={LANE_UID},gid={LANE_UID}",
-            "--user", f"{LANE_UID}:{LANE_UID}", "-w", "/work",
+            "--tmpfs", f"{home}:rw,nosuid,nodev,size={spec.limits.home_size},uid={LANE_UID},gid={LANE_GID}",
+            *identity_args(), "-w", "/work",
             # DNS: the embedded resolver still answers container names (the sidecar), but its
             # upstream is an unroutable TEST-NET address, so outside names never resolve and
             # DNS can't carry data out. Verified by the Docker DNS test on the Mac.
@@ -243,8 +288,8 @@ def gate_argv(image: str, work_dir: Path, command: list[str], *, name: str, limi
             raise ValueError(f"read-only gate file must be mounted outside /work: {container!r}")
         mounts += ["-v", f"{host}:{c}:ro"]
     return ["docker", "run", "--rm", "--name", name, "--label", "fleet=1", "--network", "none",
-            *_hardening(limits), "--user", f"{LANE_UID}:{LANE_UID}",
-            "--tmpfs", f"/home/fleet:rw,nosuid,nodev,size=256m,uid={LANE_UID},gid={LANE_UID}",
+            *_hardening(limits), *identity_args(),
+            "--tmpfs", f"/home/fleet:rw,nosuid,nodev,size=256m,uid={LANE_UID},gid={LANE_GID}",
             "-e", "HOME=/home/fleet", "-e", "CI=1", "-w", "/work", "-v", f"{work_dir}:/work:rw", *mounts,
             *extra, image, *command]
 
@@ -316,6 +361,50 @@ def audit_argv(argv: Iterable[str], host_home: Path, allowed_files: Iterable[Pat
     return problems
 
 
+def check_argv(argv: Iterable[str], host_home: Path) -> list[str]:
+    """`audit_argv` plus an allowlist: every mount comes from mount_root. Everything fleet runs passes this."""
+    argv, root = list(argv), mount_root()
+    sources = [Path(s) for f, v in _pairs(argv) if (s := _mount_source(f, v)) is not None]
+    outside = [s for s in sources if ".." in s.parts or not s.is_relative_to(root)]
+    return [f"mount from outside {root}: {s}" for s in outside] + audit_argv(argv, host_home, set(sources) - set(outside))
+
+
+PROXY_WAIT = f"""
+import socket, sys, time
+for _ in range(150):
+    try:
+        socket.create_connection(("127.0.0.1", {PROXY_PORT}), 1).close()
+        sys.exit(0)
+    except OSError:
+        time.sleep(0.1)
+sys.exit(1)
+"""
+
+
+def start_proxy(net, do: Callable[..., subprocess.CompletedProcess]) -> None:
+    """Network, sidecar, then wait until the sidecar listens. `docker run -d` returns before that, and a CLI
+    that connects too early sees a dead network (v0.4.18)."""
+    for argv in network_argv(net) + proxy_argv(net):
+        do(argv)
+    if do(["docker", "exec", net.proxy_name, "python3", "-c", PROXY_WAIT], check=False).returncode:
+        logs = do(["docker", "logs", "--tail", "20", net.proxy_name], check=False)
+        raise RuntimeError(f"the egress proxy didn't start: {(logs.stderr or logs.stdout or 'no logs').strip()[-500:]}")
+
+
+def mount_problem(image: str, env: Mapping[str, str]) -> str | None:
+    """Ask a real container whether mounts work: read, write, chmod and rename as the lane's user."""
+    with tempfile.TemporaryDirectory(dir=mount_root(), prefix="probe-") as d:
+        (Path(d) / "in").write_text("fleet")
+        open_to_container(Path(d))
+        p = subprocess.run(gate_argv(image, Path(d), ["sh", "-c", 'test "$(cat in)" = fleet && echo x > .t && chmod 600 .t '
+                                                      '&& mv .t out && cat out'], name=f"fleet-probe-{os.getpid()}"),
+                           capture_output=True, text=True, env=dict(env), timeout=120, stdin=subprocess.DEVNULL)
+        if p.returncode == 0 and (Path(d) / "out").is_file():
+            return None
+    return (f"containers can't use folders under {mount_root()} ({(p.stderr or 'the folder was empty').strip()[-200:]}). "
+            "Share your home folder with Docker's VM, writable")
+
+
 def docker_available(env: Mapping[str, str] | None = None) -> bool:
     if not shutil.which("docker", path=(env or os.environ).get("PATH")):
         return False
@@ -345,18 +434,18 @@ class DockerSandbox:
         """Env names the docker client must carry (`-e NAME` copies the value from it)."""
         return AUTH[self.spec.cli].env + ("DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG")
 
-    def allowed_host_files(self) -> list[Path]:
-        return []  # nothing under the host home, ever; login files are per-lane copies
-
     def up(self) -> None:
         write_settings(self.spec)
         stage_auth(self.spec)
-        for argv in network_argv(self.spec) + proxy_argv(self.spec):
-            self._do(argv)
+        try:
+            start_proxy(self.spec, self._do)
+        except BaseException:
+            self.down()          # the caller only cleans up after a sandbox that came up
+            raise
 
     def wrap(self, inner: list[str]) -> list[str]:
         argv = lane_argv(self.spec, inner)
-        problems = audit_argv(argv, self.spec.host_home, self.allowed_host_files())
+        problems = check_argv(argv[:argv.index(self.spec.image)], self.spec.host_home)
         if problems:
             raise RuntimeError(f"refusing unsafe lane argv: {problems}")
         return argv

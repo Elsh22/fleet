@@ -2,6 +2,15 @@
 
 The spec is frozen; every change gets an entry here.
 
+## 2026-12-29, v0.4.18
+Found on the first Docker run on a Mac (Colima): 5 of the 103 tests failed. None was a gate verdict; all were the sandbox.
+- **Every Docker mount comes from `~/.cache/fleet` (`mount_root`).** Mounts lived in the system temp dir, which on macOS is `/var/folders/...`. Colima shares only the home folder with its VM, and Docker mounts an empty folder instead of failing, so lockfiles and settings were missing inside containers.
+  - `check_argv` now refuses any mount from outside that folder, for lanes, gates and installs. This replaces "nothing under the home folder" with a stricter allowlist: one private (0700) folder, everything else in the home still refused.
+  - `fleet run` first checks in a real container that it can read, write, chmod and rename there (`mount_problem`).
+- **Lanes wait until the egress proxy listens (`start_proxy`).** `docker run -d` returns earlier, so the first lane after a cold start could be refused and look like a dead network.
+- **Containers run as the user running fleet, not uid 10001.** Another uid doesn't own the mounted folders on Colima or a Linux host, so it can't write or chmod there. Never root: a root host still falls back to 10001. A fleet-owned `/etc/passwd` names the uid, since Node and getpass fail without one.
+  - Trade-off: on a Linux host, a container escape would land as your user instead of an unused uid. On macOS the VM is still in between. Capabilities, `no-new-privileges` and the read-only root are unchanged.
+
 ## 2026-12-29, v0.4.17
 - **`fleet run mission.toml` joins the parts.** Preflight, build in a lane, import and policy, gate, then a local branch `fleet/<id>`. One retry, on the strong tier, with the reason for the rejection in the prompt.
   - No model runs until the preflight passes: Docker, image, login, a usable baseline, and acceptance tests that are red on the target.

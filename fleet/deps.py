@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Mapping
 
-from fleet.sandbox import UNROUTABLE_DNS, LANE_UID, PROXY_PORT, Limits, _hardening
+from fleet.sandbox import LANE_GID, LANE_UID, PROXY_PORT, UNROUTABLE_DNS, Limits, _hardening, identity_args, open_to_container
 
 NPM_HOSTS = ("registry.npmjs.org",)
 PYPI_HOSTS = ("pypi.org", "files.pythonhosted.org")
@@ -275,6 +275,7 @@ def prepare_install_dir(plan: DepsPlan, files: Mapping[str, bytes], staging: Pat
             if name != ".yarnrc.yml":
                 raise NeedsHuman(f"unexpected install input {name}")
         (staging / name).write_bytes(files.get(name, b""))
+    open_to_container(staging)
 
 
 @dataclass(frozen=True)
@@ -301,8 +302,8 @@ def install_argv(plan: DepsPlan, net: DepsNet, image: str, staging: Path,
                  limits: Limits = Limits(cpus="2", memory="4g", pids=1024, tmp_size="4g")) -> list[str]:
     argv = ["docker", "run", "--rm", "--name", f"fleet-deps-{net.key[:12]}", "--label", "fleet=1",
             "--network", net.network, "--dns", UNROUTABLE_DNS, "--dns-search", ".",
-            *_hardening(limits), "--user", f"{LANE_UID}:{LANE_UID}",
-            "--tmpfs", f"/home/fleet:rw,nosuid,nodev,size=64m,uid={LANE_UID},gid={LANE_UID}",
+            *_hardening(limits), *identity_args(),
+            "--tmpfs", f"/home/fleet:rw,nosuid,nodev,size=64m,uid={LANE_UID},gid={LANE_GID}",
             "-e", "HOME=/home/fleet", "-e", "CI=1",
             "-e", f"HTTPS_PROXY={net.proxy_url}", "-e", f"https_proxy={net.proxy_url}",
             "-e", f"HTTP_PROXY={net.proxy_url}", "-e", f"http_proxy={net.proxy_url}", "-e", "NODE_USE_ENV_PROXY=1",
