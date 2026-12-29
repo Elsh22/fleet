@@ -19,7 +19,7 @@ from pathlib import Path
 from fleet.adapters.base import AdapterResult, Outcome
 from fleet.baseline import NO_REPORT, TIMED_OUT, Baseline, BaselineCache, TestResults, forgive, judge, run_problem
 from fleet.bundles import LANE_EXPORT_SCRIPT, LANE_PREPARE_SCRIPT, checkout_tree, import_lane_bundle, make_base_bundle
-from fleet.deps import DepsCache
+from fleet.deps import DepsCache, make_writable
 from fleet.gate_run import Gate, Ran, docker_exec
 from fleet.junit import parse_junit, read_report
 from fleet.lane import LaneRun
@@ -27,7 +27,7 @@ from fleet.mission import MissionError, expected_tests, load_mission
 from fleet.policy import DEFAULT_FLEET_TOML, PolicyConfigError, parse_config
 from fleet.run import MAX_FEEDBACK, Runner, Stop, _slug, build_prompt, push_refusal, safe_feedback
 from fleet.runner_config import pin, render_pytest_config
-from fleet.sandbox import docker_available
+from fleet.sandbox import docker_available, mount_root
 from fleet.secrets_scan import SecretScanner
 from fleet.store import Store
 from fleet.transitions import MissionEvent, MissionState as S
@@ -260,8 +260,9 @@ class MissionCase(unittest.TestCase):
     tests = TESTS
 
     def setUp(self):
-        self.d = Path(tempfile.mkdtemp()).resolve()
+        self.d = Path(tempfile.mkdtemp(dir=self.root())).resolve()
         self.addCleanup(shutil.rmtree, self.d, True)
+        self.addCleanup(make_writable, self.d)      # runs first: sealed dependency folders are read-only
         self.src = self.d / "repo"
         (self.src / "tests").mkdir(parents=True)
         (self.src / "app.py").write_text(APP)
@@ -278,6 +279,9 @@ class MissionCase(unittest.TestCase):
         self.cfg = parse_config(tomllib.loads(self.CONFIG))
         self.said, self.prompts = [], []
         self.runner = self.make()
+
+    def root(self):
+        return None             # the system temp dir
 
     def execute(self):
         return host_exec(self.d)
@@ -649,6 +653,9 @@ class TestDockerRun(MissionCase):
             git(self.src, "commit", "-qm", "lock")
             git(self.src, "branch", "-f", "nightly")
             self.base = git(self.src, "rev-parse", "nightly")
+
+    def root(self):
+        return mount_root()
 
     def execute(self):
         return docker_exec(os.environ.get("FLEET_LANE_IMAGE", "fleet-lane:1"), os.environ, Path.home())

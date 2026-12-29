@@ -13,6 +13,8 @@ target branch. Without installing fleet, use `python3 -m fleet run`. A mission l
     scope = ["app/upload.py", "tests/**"]     # the only paths the lane may change
     acceptance = ["accept_upload.py"]         # pytest files next to this one, red on the target today
 
+Docker Desktop and Colima both work with default settings. Everything mounted lives in `~/.cache/fleet`.
+
 The gate is pytest only for now. The repo needs its pytest in a hashed `requirements*.txt`/`.lock` or in `uv.lock`.
 
 Python 3.11+, standard library plus one dependency: the released `telperion==0.1.*` (the fact layer,

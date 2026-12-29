@@ -190,11 +190,12 @@ class TestInstallIntegration(unittest.TestCase):
     """Real npm ci in the locked-down install container; the postinstall hook must not run."""
 
     def test_npm_ci_without_scripts_then_offline_gate(self):
-        from fleet.sandbox import network_argv, gate_argv
+        from fleet.gate_run import docker_install
+        from fleet.sandbox import gate_argv, mount_root
         image = os.environ.get("FLEET_LANE_IMAGE", "fleet-lane:1")
         files = {"package.json": b'{"name":"t","version":"1.0.0","dependencies":{"left-pad":"1.3.0"},'
                                  b'"scripts":{"postinstall":"touch /deps/PWNED"}}'}
-        tmp = Path(tempfile.mkdtemp())
+        tmp = Path(tempfile.mkdtemp(dir=mount_root()))
         self.addCleanup(lambda: (subprocess.run(["chmod", "-R", "u+w", str(tmp)]), shutil.rmtree(tmp, True)))
         # generate a lockfile on the host for the test fixture
         (tmp / "gen").mkdir()
@@ -207,16 +208,7 @@ class TestInstallIntegration(unittest.TestCase):
         cache = DepsCache(tmp / "cache")
         st = cache.staging(key)
         prepare_install_dir(plan, files, st)
-        net = DepsNet(key, plan.egress_hosts)
-        net_spec = type("N", (), {"network": net.network})()
-        try:
-            for argv in network_argv(net_spec) + proxy_argv(net):
-                subprocess.run(argv, check=True, capture_output=True)
-            r = subprocess.run(install_argv(plan, net, image, st), capture_output=True, text=True, timeout=600)
-            self.assertEqual(r.returncode, 0, r.stderr)
-        finally:
-            for argv in (["docker", "rm", "-f", net.proxy_name], ["docker", "network", "rm", net.network]):
-                subprocess.run(argv, capture_output=True)
+        docker_install(os.environ)(plan, key, image, st)
         self.assertFalse((st / "PWNED").exists(), "postinstall must not run")
         entry = cache.seal(key, st, plan, image, "x")
         work = tmp / "work"

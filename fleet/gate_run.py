@@ -16,7 +16,6 @@ No model is ever called from here, and nothing here imports fleet.adapters.
 """
 from __future__ import annotations
 
-import os
 import shutil
 import subprocess
 import tempfile
@@ -36,7 +35,7 @@ from fleet.gates import PYTEST_ENV, GateVerdict, injected_pytest_argv
 from fleet.junit import parse_junit, read_report
 from fleet.mission import Mission
 from fleet.runner_config import CONFIG_MOUNT, PinnedRunnerConfig, gate_pytest_argv
-from fleet.sandbox import audit_argv, gate_argv, network_argv, proxy_argv
+from fleet.sandbox import check_argv, gate_argv, open_to_container, start_proxy
 from fleet.transitions import MissionEvent
 
 ACCEPT_MOUNT = "/fleet/acceptance"
@@ -79,7 +78,7 @@ def docker_exec(image: str, env: Mapping[str, str], host_home: Path) -> Callable
             timeout_s: float) -> Ran:
         name = f"fleet-gate-{uuid.uuid4().hex[:12]}"
         argv = gate_argv(image, work, command, name=name, ro_files=ro_files, extra=extra)
-        problems = audit_argv(argv[:argv.index(image)], host_home)
+        problems = check_argv(argv[:argv.index(image)], host_home)
         if problems:
             raise RuntimeError(f"refusing unsafe gate argv: {problems}")
         try:
@@ -104,9 +103,12 @@ def docker_install(env: Mapping[str, str]) -> Callable[..., None]:
                                   timeout=timeout, stdin=subprocess.DEVNULL)
         net = DepsNet(key, plan.egress_hosts)
         try:
-            for argv in network_argv(net) + proxy_argv(net):
-                do(argv)
-            r = do(install_argv(plan, net, image, staging), check=False)
+            start_proxy(net, do)
+            argv = install_argv(plan, net, image, staging)
+            problems = check_argv(argv[:argv.index(image)], Path.home())
+            if problems:
+                raise RuntimeError(f"refusing unsafe install argv: {problems}")
+            r = do(argv, check=False)
             if r.returncode:
                 raise classify_install_failure(r.stderr or r.stdout)
         finally:
@@ -129,7 +131,7 @@ class Gate:
     budget_s: float
     execute: Callable[..., Ran]
     install: Callable[..., None]
-    tmp: Path                        # holds throwaway trees; must be mountable by docker
+    tmp: Path                        # holds throwaway trees; must be under sandbox.mount_root()
     _verified: set = field(default_factory=set)
 
     # ---------- pieces ----------
@@ -150,7 +152,6 @@ class Gate:
                     if not self.deps.ready(key):
                         staging = self.deps.staging(key)
                         prepare_install_dir(plan, files, staging)
-                        open_to_container(staging)
                         self.install(plan, key, self.image, staging)
                         self.deps.seal(key, staging, plan, self.image_id, key)
                 finally:
@@ -271,13 +272,3 @@ class Gate:
                           tuple(t for t in mission.expected if acc.outcomes.get(t) == "passed"),
                           shown.tail() if bad else "")
 
-
-def open_to_container(root: Path) -> None:
-    """Gate and lane containers run as uid 10001. On a Linux host that isn't the folder's owner, so
-    open the tree itself; its parent stays private (0700)."""
-    for dirpath, _, filenames in os.walk(root):
-        os.chmod(dirpath, 0o777)
-        for n in filenames:
-            p = Path(dirpath) / n
-            if not p.is_symlink():
-                os.chmod(p, p.stat().st_mode | 0o666)

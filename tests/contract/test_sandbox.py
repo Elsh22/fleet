@@ -31,7 +31,8 @@ import base64
 import json
 
 from fleet.sandbox import (AUTH, LaneSpec, audit_argv, docker_available, gate_argv, lane_argv, lane_secrets,
-                           network_argv, proxy_argv, reconcile_auth, stage_auth)
+                           check_argv, mount_problem, mount_root, network_argv, proxy_argv, reconcile_auth, stage_auth)
+from fleet import sandbox
 from fleet.secrets_scan import SecretScanner
 
 GIT_ENV = {**bundles.host_git_env(), "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
@@ -281,7 +282,8 @@ class TestDockerPlan(unittest.TestCase):
                 self.assertFalse([m for m in mounts if m.startswith("/Users/h/.claude")],
                                  "no user-level Claude settings, hooks or plugins in a lane")
                 self.assertNotIn(f"{s.host_home}/.ssh", mounts)
-                self.assertEqual(a[a.index("--user") + 1], "10001:10001")
+                self.assertEqual(a[a.index("--user") + 1], f"{sandbox.LANE_UID}:{sandbox.LANE_GID}")
+                self.assertNotEqual(sandbox.LANE_UID, 0)
 
     def test_claude_auth_by_token_name_only(self):
         a = lane_argv(self.spec("claude"), ["claude"])
@@ -311,6 +313,29 @@ class TestDockerPlan(unittest.TestCase):
                     ["--userns", "host"], ["--cap-add=NET_ADMIN"]):
             with self.subTest(bad=bad):
                 self.assertTrue(audit_argv(["docker", "run", *bad, "img"], home))
+
+    def test_every_mount_comes_from_the_shared_root(self):
+        """Regression: Colima shares only the home folder, so mounts from macOS's temp folder were empty."""
+        root = mount_root()
+        self.assertTrue(root.is_relative_to(Path.home().resolve()))
+        self.assertEqual(root.stat().st_mode & 0o077, 0)
+        s = LaneSpec("m1", "img", "codex", Role.BUILD, root / "w", root / "io", ("api.openai.com",), Path.home(), root / "s")
+        gate = gate_argv("img", root / "w", ["true"], name="g", ro_files=[(str(root / "p.ini"), "/fleet/pytest.ini")])
+        for argv in (lane_argv(s, ["codex"]), proxy_argv(s)[0], gate):
+            self.assertEqual(check_argv(argv, Path.home()), [])
+        for bad in ("/var/folders/x/T/tmp1", str(Path.home() / ".zshrc"), f"{root}/../../.zshrc", f"{root}-other/x"):
+            with self.subTest(bad=bad):
+                self.assertTrue(check_argv(["docker", "run", "-v", f"{bad}:/x:ro", "img"], Path.home()))
+
+    def test_a_proxy_that_never_listens_is_an_error_and_is_cleaned_up(self):
+        calls = []
+
+        def do(argv, check=True):
+            calls.append(argv)
+            return subprocess.CompletedProcess(argv, 1 if argv[1] == "exec" else 0, "", "boom")
+        with self.assertRaisesRegex(RuntimeError, "boom"):
+            sandbox.start_proxy(self.spec(), do)
+        self.assertEqual(calls[-2][:2], ["docker", "exec"], "it waits before anyone may connect")
 
     def test_codex_auth_staging_and_reconcile(self):
         tmp = Path(tempfile.mkdtemp())
@@ -420,7 +445,7 @@ class TestDockerIntegration(unittest.TestCase):
 
     def setUp(self):
         from fleet.sandbox import DockerSandbox
-        self.tmp = Path(tempfile.mkdtemp())
+        self.tmp = Path(tempfile.mkdtemp(dir=mount_root()))
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.home = self.tmp / "home"
         (self.home / ".claude").mkdir(parents=True)
@@ -441,12 +466,33 @@ class TestDockerIntegration(unittest.TestCase):
         return subprocess.run(self.sb.wrap(["sh", "-c", script]), capture_output=True, text=True, timeout=120,
                               stdin=subprocess.DEVNULL)
 
+    def test_mounts_are_real_and_writable(self):
+        self.assertIsNone(mount_problem(self.IMAGE, os.environ))
+        r = self.lane("git init -q /work/r && cd /work/r && echo x > a && git add a && whoami")
+        self.assertEqual((r.stdout.strip(), (self.tmp / "work" / "r" / "a").read_text()), ("fleet", "x\n"), r.stderr)
+
+    def test_proxy_listens_as_soon_as_the_lane_is_up(self):
+        """Regression: the first lane after a cold start was refused. Several fresh sandboxes in a row."""
+        for i in range(4):
+            s = LaneSpec(f"t1-r{i}", self.IMAGE, "claude", Role.BUILD, self.tmp / "work", self.tmp / "io", ("example.com",),
+                         self.home, self.tmp / "settings")
+            sb = sandbox.DockerSandbox(s)
+            sb.up()
+            try:
+                r = subprocess.run(sb.wrap(["python3", "-c", f"import socket; socket.create_connection(({s.proxy_name!r}, 3128), 5); print('up')"]),
+                                   capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+            finally:
+                sb.down()
+            self.assertEqual(r.stdout.strip(), "up", r.stderr)
+
     def test_no_direct_route_out(self):
         r = self.lane("curl -s -m 5 --noproxy '*' https://example.com >/dev/null && echo LEAK || echo blocked")
         self.assertIn("blocked", r.stdout)
 
     def test_allowed_host_via_proxy_443_only(self):
-        self.assertIn("ok", self.lane("curl -s -m 15 https://example.com >/dev/null && echo ok").stdout)
+        r = self.lane("curl -sS -m 15 https://example.com >/dev/null && echo ok")
+        logs = subprocess.run(["docker", "logs", self.spec.proxy_name], capture_output=True, text=True).stderr
+        self.assertIn("ok", r.stdout, f"{r.stderr}\nproxy: {logs}")
         self.assertIn("blocked", self.lane("curl -s -m 10 https://example.org >/dev/null && echo LEAK || echo blocked").stdout)
         self.assertIn("blocked", self.lane("curl -s -m 10 http://example.com >/dev/null && echo LEAK || echo blocked").stdout)
 

@@ -12,7 +12,7 @@
 - Every step is a store transition, so an interrupted run resumes with the same command.
 
 State (ledger, evidence key, baselines) lives in <git dir>/fleet, which is never in a lane or a commit.
-Folders Docker mounts live in a private temp dir, because gates refuse mounts from the home folder.
+Everything Docker mounts lives in ~/.cache/fleet (`sandbox.mount_root`), and nothing else may be mounted.
 """
 from __future__ import annotations
 
@@ -24,7 +24,6 @@ import secrets
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -36,12 +35,12 @@ from fleet.baseline import BaselineCache, run_problem
 from fleet.bundles import BundleRejected, LaneChanges, checkout_tree, keep_lane, list_files, read_files
 from fleet.context import build_context_pack
 from fleet.deps import CANDIDATES, DepsCache, NeedsHuman, dependency_diff
-from fleet.gate_run import Gate, GateReport, docker_exec, docker_install, open_to_container
+from fleet.gate_run import Gate, GateReport, docker_exec, docker_install
 from fleet.lane import LaneRun, run_lane
 from fleet.mission import Mission, MissionError, load_mission
 from fleet.policy import FleetConfig, LaneFacts, PolicyConfigError, evaluate, load_config, matches
 from fleet.runner_config import pin
-from fleet.sandbox import AUTH, DockerSandbox, LaneSpec, docker_available
+from fleet.sandbox import AUTH, DockerSandbox, LaneSpec, docker_available, mount_problem, mount_root, open_to_container
 from fleet.secrets_scan import SecretScanner, known_secrets_from_json
 from fleet.store import LedgerChainError, Store
 from fleet.tiers import Phase, choose_model
@@ -411,17 +410,6 @@ def _evidence_key(path: Path) -> bytes:
     return path.read_bytes()
 
 
-def _private_tmp() -> Path:
-    """Resolved, because macOS's /var is a symlink and Docker shares /private. Survives between runs
-    so the dependency cache does too."""
-    d = Path(tempfile.gettempdir()).resolve() / f"fleet-{os.getuid()}"
-    d.mkdir(mode=0o700, exist_ok=True)
-    st = d.lstat()
-    if d.is_symlink() or st.st_uid != os.getuid() or st.st_mode & 0o077:
-        raise Stop(EXIT_INFRA, f"{d} isn't a private folder of yours; delete it and run again")
-    return d
-
-
 def setup(cfg: FleetConfig, m: Mission, cwd: Path) -> Runner:
     """Everything that can be checked without running a container on repo code."""
     p = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=cwd,
@@ -438,7 +426,10 @@ def setup(cfg: FleetConfig, m: Mission, cwd: Path) -> Runner:
                                f"{cfg.gate_image} . (in the fleet repo)")
     state = repo / "fleet"
     state.mkdir(mode=0o700, exist_ok=True)
-    tmp = _private_tmp()
+    tmp = mount_root()
+    problem = mount_problem(cfg.gate_image, env)
+    if problem:
+        raise Stop(EXIT_INFRA, problem)
     work = tmp / f"run-{uuid.uuid4().hex[:8]}"
     gate = Gate(repo, str(repo), cfg.gate_image, img.stdout.strip(), pin(tmp, cfg.pytest_gate),
                 cfg.pytest_gate.quarantine, BaselineCache(state / "baselines", _evidence_key(state / "evidence.key")),
