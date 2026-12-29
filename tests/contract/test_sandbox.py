@@ -493,8 +493,8 @@ class TestDockerIntegration(unittest.TestCase):
         r = self.lane("curl -sS -m 15 https://example.com >/dev/null && echo ok")
         logs = subprocess.run(["docker", "logs", self.spec.proxy_name], capture_output=True, text=True).stderr
         self.assertIn("ok", r.stdout, f"{r.stderr}\nproxy: {logs}")
-        self.assertIn("blocked", self.lane("curl -s -m 10 https://example.org >/dev/null && echo LEAK || echo blocked").stdout)
-        self.assertIn("blocked", self.lane("curl -s -m 10 http://example.com >/dev/null && echo LEAK || echo blocked").stdout)
+        self.assertIn("blocked", self.lane("curl -sf -m 10 https://example.org >/dev/null && echo LEAK || echo blocked").stdout)
+        self.assertIn("blocked", self.lane("curl -sf -m 10 http://example.com >/dev/null && echo LEAK || echo blocked").stdout)
 
     def test_host_home_and_user_hooks_absent(self):
         r = self.lane("cat $HOME/.claude/settings.json; ls -a $HOME; cat /Users/*/.ssh/id_ed25519 2>&1; echo done")
